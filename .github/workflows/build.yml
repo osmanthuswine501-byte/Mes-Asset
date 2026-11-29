@@ -15,13 +15,11 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Apply M3 Expressive v1.14.6 patch
+      - name: Apply M3 Expressive v1.14.7 patch
         run: |
-          PATCH=$(find . -maxdepth 3 -name "*1.14.6*v63*.zip" | head -n 1)
+          PATCH=$(find . -maxdepth 3 -name "*1.14.7*v64*.zip" | head -n 1)
           echo "Applying $PATCH"
           unzip -o "$PATCH" -d .
-          sed -i 's/ExperimentalMaterial3ExpressiveApi::class)/ExperimentalMaterial3ExpressiveApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)/' app/src/main/java/com/rostomusic/app/ui/library/LibraryScreen.kt
-          sed -i 's/import androidx\.compose\.foundation\.clickable/import androidx.compose.foundation.clickable\nimport androidx.compose.foundation.combinedClickable/' app/src/main/java/com/rostomusic/app/ui/library/LibraryScreen.kt
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -39,5 +37,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: rostomusic-release-1.14.6
+          name: rostomusic-release-1.14.7
           path: app/build/outputs/apk/release/app-release.apk
