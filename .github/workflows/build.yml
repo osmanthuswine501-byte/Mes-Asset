@@ -20,6 +20,8 @@ jobs:
           PATCH=$(find . -maxdepth 3 -name "*1.14.6*v63*.zip" | head -n 1)
           echo "Applying $PATCH"
           unzip -o "$PATCH" -d .
+          sed -i 's/ExperimentalMaterial3ExpressiveApi::class)/ExperimentalMaterial3ExpressiveApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)/' app/src/main/java/com/rostomusic/app/ui/library/LibraryScreen.kt
+          sed -i 's/import androidx\.compose\.foundation\.clickable/import androidx.compose.foundation.clickable\nimport androidx.compose.foundation.combinedClickable/' app/src/main/java/com/rostomusic/app/ui/library/LibraryScreen.kt
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
