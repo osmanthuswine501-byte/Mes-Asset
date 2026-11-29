@@ -89,6 +89,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -245,11 +246,13 @@ fun PlayerScreen(nav: NavController, sharedScope: SharedTransitionScope, visibil
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // Title and artists cross-fade and slide with the song change, in step with
                             // the colour fade; the marquee runs once per song, not per recomposition.
+                            val titleEffectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                            val titleSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
                             AnimatedContent(
                                 targetState = shown.id,
                                 transitionSpec = {
-                                    (fadeIn(if (reduceMotion) tween(150) else MaterialTheme.motionScheme.defaultEffectsSpec()) + slideInVertically(if (reduceMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 8 }) togetherWith
-                                        (fadeOut(if (reduceMotion) tween(100) else MaterialTheme.motionScheme.defaultEffectsSpec()) + slideOutVertically(if (reduceMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec()) { -it / 8 })
+                                    (fadeIn(if (reduceMotion) tween(150) else titleEffectsSpec) + slideInVertically(if (reduceMotion) snap() else titleSpatialSpec) { it / 8 }) togetherWith
+                                        (fadeOut(if (reduceMotion) tween(100) else titleEffectsSpec) + slideOutVertically(if (reduceMotion) snap() else titleSpatialSpec) { -it / 8 })
                                 },
                                 label = "songTitle",
                                 modifier = Modifier.weight(1f),
