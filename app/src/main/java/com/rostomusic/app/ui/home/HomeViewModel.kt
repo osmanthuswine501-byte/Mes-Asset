@@ -70,13 +70,13 @@ class HomeViewModel @Inject constructor(
 
     /** Most listened artist over the last 30 days, or over all time when the month is empty. */
     val topArtist: StateFlow<TopArtist?> = combine(history, library.songsById) { list, byId ->
-        val month = list.groupBy { byId[it.songId]?.artist.orEmpty() }
-            .filterKeys { it.isNotEmpty() }
+        val month = list.flatMap { e -> com.rostomusic.app.domain.ArtistNames.split(byId[e.songId]?.artist.orEmpty()).map { it to e } }
+            .groupBy({ it.first }, { it.second })
             .mapValues { (_, e) -> e.sumOf { it.listenedMs } }
         val name = month.maxByOrNull { it.value }?.key
-            ?: byId.values.filter { it.artist.isNotEmpty() }.groupBy { it.artist }.maxByOrNull { (_, s) -> s.sumOf { it.listenedMs } }?.key
+            ?: byId.values.flatMap { s -> com.rostomusic.app.domain.ArtistNames.split(s.artist).map { it to s } }.groupBy({ it.first }, { it.second }).maxByOrNull { (_, s) -> s.sumOf { it.listenedMs } }?.key
             ?: return@combine null
-        val songs = byId.values.filter { it.artist == name }
+        val songs = byId.values.filter { com.rostomusic.app.domain.ArtistNames.has(it.artist, name) }
         TopArtist(name, songs.firstOrNull()?.albumId ?: -1, songs.size, month[name] ?: songs.sumOf { it.listenedMs })
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 

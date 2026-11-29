@@ -1,6 +1,10 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.rostomusic.app.ui.lyrics
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,8 +25,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +41,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rostomusic.app.R
 import com.rostomusic.app.core.design.EmptyState
 import com.rostomusic.app.core.design.IconBtn
@@ -75,7 +81,6 @@ fun lyricsSourceLabel(source: LyricsSource): String = stringResource(
 )
 
 /** Full lyrics: follows the song, lets the user scroll freely and tap a line to jump there. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LyricsPane(
     loaded: LoadedLyrics?,
@@ -86,6 +91,7 @@ fun LyricsPane(
     onFetch: () -> Unit,
     onOffset: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit = {},
 ) {
     val c = Rosto.colors
     val settings = LocalSettings.current
@@ -95,12 +101,14 @@ fun LyricsPane(
         onDispose { view.keepScreenOn = false }
     }
     if (loaded == null) {
+        Box(Modifier.height(56.dp).padding(start = Space.x1), contentAlignment = Alignment.CenterStart) { leading() }
         Column(modifier.fillMaxSize().padding(Space.x6), verticalArrangement = Arrangement.spacedBy(Space.x4)) {
             repeat(6) { i -> Box(Modifier.fillMaxWidth(if (i % 2 == 0) 0.8f else 0.55f).height(18.dp).clip(CircleShape).background(c.card)) }
         }
         return
     }
     if (loaded.lyrics.isEmpty) {
+        Box(Modifier.height(56.dp).padding(start = Space.x1), contentAlignment = Alignment.CenterStart) { leading() }
         Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             EmptyState(
                 R.drawable.ic_captions,
@@ -120,6 +128,17 @@ fun LyricsPane(
         if (settings.explicitLyrics) loaded.lyrics else ExplicitFilter.mask(loaded.lyrics)
     }
     val lines = shown.lines
+    // A line is identified by its time and text; repeated lines (same time and text, e.g. a
+    // chorus in unsynced lyrics) get a suffix so keys stay unique — lazy lists crash on duplicates.
+    val lineKeys = remember(lines) {
+        val seen = HashMap<String, Int>()
+        lines.map { line ->
+            val base = "${line.timeMs}:${line.text}"
+            val n = (seen[base] ?: 0) + 1
+            seen[base] = n
+            if (n == 1) base else "$base#$n"
+        }
+    }
     val synced = shown.synced
     val effective = positionMs + loaded.userOffsetMs
     val index = if (synced) LrcParser.indexAt(lines, effective) else -1
@@ -138,10 +157,20 @@ fun LyricsPane(
     }
 
     val align = if (settings.lyricsAlign == LyricsAlign.CENTER) TextAlign.Center else TextAlign.Start
+    val baseSize = 22.sp * settings.lyricsScale
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(start = Space.screen, end = Space.x2), verticalAlignment = Alignment.CenterVertically) {
-                Text(lyricsSourceLabel(loaded.source), style = Rosto.type.caption, color = c.textMuted, modifier = Modifier.weight(1f), maxLines = 1)
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(start = Space.x1, end = Space.x2), verticalAlignment = Alignment.CenterVertically) {
+                leading()
+                // The lyrics source as an icon button (its name is the accessibility label): tapping it
+                // brings the view back to the line being sung.
+                val source = lyricsSourceLabel(loaded.source)
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = { following = true },
+                    colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(containerColor = c.surfaceAlt, contentColor = c.textPrimary),
+                    modifier = Modifier.size(width = 56.dp, height = 40.dp).semantics { contentDescription = source },
+                ) { RIcon(R.drawable.ic_lyrics, null, tint = c.textPrimary, size = 24.dp) }
+                Spacer(Modifier.weight(1f))
                 if (synced) {
                     IconBtn(R.drawable.ic_minus, stringResource(R.string.lyrics_earlier), { onOffset(-100) }, tint = c.textSecondary, iconSize = 18.dp)
                     Text(
@@ -158,10 +187,10 @@ fun LyricsPane(
                 contentPadding = PaddingValues(start = Space.screen, end = Space.screen, top = Space.x6, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(Space.x4),
             ) {
-                itemsIndexed(lines) { i, line ->
+                itemsIndexed(lines, key = { i, _ -> lineKeys[i] }) { i, line ->
                     val current = i == index
-                    val scale by animateFloatAsState(if (current) 1f else 0.94f, if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.8f), label = "line")
-                    val base = MaterialTheme.typography.headlineSmallEmphasized
+                    val scale by animateFloatAsState(if (current) 1f else 0.9f, if (reduceMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(), label = "line")
+                    val base = Rosto.type.display.copy(fontSize = baseSize, lineHeight = baseSize * 1.3f, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
                     val lineModifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
@@ -171,18 +200,18 @@ fun LyricsPane(
                         }
                         .then(if (synced) Modifier.clickable { following = true; onSeek((line.timeMs - loaded.userOffsetMs).coerceAtLeast(0)) } else Modifier)
                     if (!synced) {
-                        Text(line.text.ifEmpty { " " }, style = MaterialTheme.typography.titleLargeEmphasized, color = MaterialTheme.colorScheme.onSurface, textAlign = align, modifier = Modifier.fillMaxWidth())
+                        Text(line.text.ifEmpty { " " }, style = Rosto.type.heading.let { it.copy(fontSize = it.fontSize * settings.lyricsScale, lineHeight = it.lineHeight * settings.lyricsScale) }, color = c.textPrimary, textAlign = align, modifier = Modifier.fillMaxWidth())
                     } else if (current && line.words.isNotEmpty()) {
                         val text = buildAnnotatedString {
                             for (w in line.words) {
-                                withStyle(SpanStyle(color = if (w.timeMs <= effective) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))) { append(w.text) }
+                                withStyle(SpanStyle(color = if (w.timeMs <= effective) c.textPrimary else c.textMuted)) { append(w.text) }
                             }
                         }
                         Text(text, style = base, textAlign = align, modifier = lineModifier)
                     } else {
                         Text(
                             line.text.ifEmpty { "· · ·" }, style = base,
-                            color = if (current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+                            color = if (current) c.textPrimary else c.textMuted.copy(alpha = 0.75f),
                             textAlign = align, modifier = lineModifier,
                         )
                     }

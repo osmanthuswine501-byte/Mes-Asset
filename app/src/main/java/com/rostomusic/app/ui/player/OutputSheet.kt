@@ -1,5 +1,8 @@
 package com.rostomusic.app.ui.player
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.selection.selectable
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -59,9 +62,12 @@ import com.rostomusic.app.ui.LocalApp
 fun OutputSheet(song: Song, onDismiss: () -> Unit) {
     val tone by LocalApp.current.playerTone.collectAsStateWithLifecycle()
     // Same tint as the player behind it.
-    if (tone != null) com.rostomusic.app.core.design.ToneScope(tone!!) { OutputSheetContent(song, onDismiss) } else OutputSheetContent(song, onDismiss)
+    // On the surface of the player's cover scheme (Material roles), not on the player's strong container.
+    val dark = com.rostomusic.app.core.design.Rosto.colors.isDark
+    if (tone != null) com.rostomusic.app.core.design.ToneScope(com.rostomusic.app.core.design.pageSurface(tone!!, dark)) { OutputSheetContent(song, onDismiss) } else OutputSheetContent(song, onDismiss)
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun OutputSheetContent(song: Song, onDismiss: () -> Unit) {
     val app = LocalApp.current
@@ -76,83 +82,85 @@ private fun OutputSheetContent(song: Song, onDismiss: () -> Unit) {
     }
     val active = remember(outputs, preferred) { route.active(outputs) }
     var volume by remember { mutableFloatStateOf(route.volume) }
+    @Composable fun nameOf(o: AudioOutput) = when (o.kind) {
+        AudioOutput.Kind.PHONE -> stringResource(R.string.output_phone)
+        AudioOutput.Kind.WIRED -> o.name.ifEmpty { stringResource(R.string.output_wired) }
+        AudioOutput.Kind.USB -> o.name.ifEmpty { stringResource(R.string.output_usb) }
+        AudioOutput.Kind.BLUETOOTH -> o.name.ifEmpty { stringResource(R.string.output_bluetooth) }
+    }
+    val bluetooth = outputs.filter { it.kind == AudioOutput.Kind.BLUETOOTH }
+    val local = outputs.filter { it.kind != AudioOutput.Kind.BLUETOOTH }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.tile)).background(c.card).padding(Space.x4),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(Modifier.padding(start = Space.x1, top = Space.x1, bottom = Space.x2), verticalAlignment = Alignment.CenterVertically) {
-                CoverArt(song, Modifier.size(com.rostomusic.app.core.design.CoverSize.m), Radius.small)
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surfaceAlt) {
+        Column(Modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, bottom = Space.x6)) {
+            Text(stringResource(R.string.output_title), style = Rosto.type.title, color = c.textPrimary, modifier = Modifier.semantics { heading() })
+            active?.let { Text(stringResource(R.string.output_playing_on, nameOf(it)), style = Rosto.type.label, color = c.textSecondary) }
+            val bitPerfect by app.bitPerfect.active.collectAsStateWithLifecycle()
+            // Only while the DAC really receives the song unchanged.
+            bitPerfect?.let {
+                Spacer(Modifier.height(Space.x2))
+                Text(
+                    stringResource(R.string.output_bit_perfect, it), style = Rosto.type.label, color = c.onAccentContainer,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(c.accentContainer).padding(horizontal = Space.x3, vertical = Space.x1),
+                )
+            }
+            Spacer(Modifier.height(Space.x4))
+            // Volume of the device the sound goes to.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RIcon(R.drawable.ic_volume_up, null, tint = c.textSecondary, size = 24.dp)
                 Spacer(Modifier.width(Space.x3))
-                Column(Modifier.weight(1f)) {
-                    Text(song.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist.ifEmpty { stringResource(R.string.unknown_artist) }, style = Rosto.type.label, color = c.textSecondary, maxLines = 1)
-                }
+                val label = stringResource(R.string.output_volume, active?.let { nameOf(it) }.orEmpty())
+                androidx.compose.material3.Slider(
+                    value = volume, onValueChange = { volume = it; route.volume = it },
+                    modifier = Modifier.weight(1f).semantics { contentDescription = label },
+                    colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.card),
+                )
+                Text("${(volume * 100).toInt()} %", style = Rosto.type.label, color = c.textSecondary, modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
-            for (o in outputs) {
-                val name = when (o.kind) {
-                    AudioOutput.Kind.PHONE -> stringResource(R.string.output_phone)
-                    AudioOutput.Kind.WIRED -> o.name.ifEmpty { stringResource(R.string.output_wired) }
-                    AudioOutput.Kind.USB -> o.name.ifEmpty { stringResource(R.string.output_usb) }
-                    AudioOutput.Kind.BLUETOOTH -> o.name.ifEmpty { stringResource(R.string.output_bluetooth) }
-                }
-                val icon = when (o.kind) {
-                    AudioOutput.Kind.PHONE -> R.drawable.ic_smartphone
-                    AudioOutput.Kind.BLUETOOTH -> R.drawable.ic_headphones
-                    else -> R.drawable.ic_headphones
-                }
-                if (o.id == active?.id) {
-                    val label = stringResource(R.string.output_volume, name)
-                    Box(
-                        Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(Radius.cover)).background(c.surfaceAlt)
-                            .pointerInput(Unit) {
-                                detectTapGestures { volume = (it.x / size.width).coerceIn(0f, 1f); route.volume = volume }
-                            }
-                            .pointerInput(Unit) {
-                                detectHorizontalDragGestures { change, _ ->
-                                    change.consume()
-                                    volume = (change.position.x / size.width).coerceIn(0f, 1f)
-                                    route.volume = volume
-                                }
-                            }
-                            .semantics {
-                                contentDescription = label
-                                progressBarRangeInfo = ProgressBarRangeInfo(volume, 0f..1f)
-                                setProgress { v -> volume = v; route.volume = v; true }
-                            },
-                    ) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(volume).background(c.accent.copy(alpha = 0.35f)))
-                        OutputRow(icon, name, selected = true)
-                    }
-                } else {
-                    Box(
-                        Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(Radius.cover)).background(c.background)
-                            .clickable(role = Role.Button) { route.select(o) },
-                    ) { OutputRow(icon, name, selected = false) }
-                }
-            }
-            Box(
-                Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(Radius.cover)).background(c.background)
-                    .clickable(role = Role.Button) {
-                        runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    },
-            ) { OutputRow(R.drawable.ic_plus, stringResource(R.string.output_pair), selected = false) }
-            Text(
-                stringResource(R.string.output_hint), style = Rosto.type.caption, color = c.textMuted,
-                modifier = Modifier.padding(horizontal = Space.x1),
-            )
+            if (bluetooth.isNotEmpty()) OutputGroup(stringResource(R.string.output_group_bluetooth), bluetooth.map { o ->
+                OutputEntry(R.drawable.ic_headphones, nameOf(o), if (o.id == active?.id) stringResource(R.string.output_connected) else stringResource(R.string.output_paired), o.id == active?.id) { route.select(o) }
+            } + OutputEntry(R.drawable.ic_plus, stringResource(R.string.output_pair), null, false) {
+                runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            })
+            OutputGroup(stringResource(R.string.output_group_phone), local.map { o ->
+                OutputEntry(if (o.kind == AudioOutput.Kind.PHONE) R.drawable.ic_smartphone else R.drawable.ic_headphones, nameOf(o), null, o.id == active?.id) { route.select(o) }
+            } + if (bluetooth.isEmpty()) listOf(OutputEntry(R.drawable.ic_plus, stringResource(R.string.output_pair), null, false) {
+                runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }) else emptyList())
         }
     }
 }
 
+private class OutputEntry(val icon: Int, val name: String, val detail: String?, val selected: Boolean, val onClick: () -> Unit)
+
+/** A labelled, segmented group of outputs: 16 dp outer corners, 4 dp inside, the active one tinted. */
 @Composable
-private fun OutputRow(icon: Int, name: String, selected: Boolean) {
+private fun OutputGroup(title: String, entries: List<OutputEntry>) {
     val c = Rosto.colors
-    Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = Space.x4), verticalAlignment = Alignment.CenterVertically) {
-        RIcon(icon, null, tint = c.textPrimary, size = 22.dp)
-        Spacer(Modifier.width(Space.x3))
-        Text(name, style = if (selected) Rosto.type.bodyStrong else Rosto.type.body, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (selected) RIcon(R.drawable.ic_check, null, tint = c.textPrimary, size = 22.dp)
+    Text(
+        title.uppercase(), style = Rosto.type.caption, color = c.textSecondary,
+        modifier = Modifier.padding(top = Space.x5, bottom = Space.x2, start = Space.x1).semantics { heading() },
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        entries.forEachIndexed { i, e ->
+            val top = if (i == 0) 16.dp else 4.dp
+            val bottom = if (i == entries.lastIndex) 16.dp else 4.dp
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(top, top, bottom, bottom))
+                    .background(if (e.selected) c.accentContainer else c.card)
+                    .selectable(e.selected, role = Role.RadioButton, onClick = e.onClick)
+                    .padding(horizontal = Space.x4, vertical = Space.x2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val fg = if (e.selected) c.onAccentContainer else c.textPrimary
+                RIcon(e.icon, null, tint = fg, size = 22.dp)
+                Spacer(Modifier.width(Space.x3))
+                Column(Modifier.weight(1f)) {
+                    Text(e.name, style = if (e.selected) Rosto.type.bodyStrong else Rosto.type.body, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    e.detail?.let { Text(it, style = Rosto.type.caption, color = fg.copy(alpha = 0.8f)) }
+                }
+                if (e.selected) RIcon(R.drawable.ic_check, null, tint = fg, size = 22.dp)
+            }
+        }
     }
 }

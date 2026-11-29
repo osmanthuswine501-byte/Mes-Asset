@@ -176,3 +176,15 @@ interface SongQualityDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entity: SongQuality)
 }
+
+@Dao
+interface AlbumFavoriteDao {
+    @Query("SELECT albumId FROM album_favorites")
+    fun observeIds(): kotlinx.coroutines.flow.Flow<List<Long>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun add(entity: AlbumFavorite)
+
+    @Query("DELETE FROM album_favorites WHERE albumId = :albumId")
+    suspend fun remove(albumId: Long)
+}

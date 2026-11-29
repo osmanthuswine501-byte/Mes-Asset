@@ -1,5 +1,23 @@
 package com.rostomusic.app.ui.stats
 
+import com.rostomusic.app.core.design.RIcon
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.FilterChip
 import android.text.format.DateUtils
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +82,17 @@ data class DayStat(val label: String, val minutes: Int, val today: Boolean)
 data class Ranked(val title: String, val subtitle: String, val albumId: Long, val listenedMs: Long)
 data class HistoryItem(val song: Song, val playedAt: Long)
 
+/** One period ("Ce mois", "Récemment"): its listening time and its rankings. */
+data class PeriodStats(
+    val listenedMs: Long = 0,
+    val distinct: Int = 0,
+    val songs: List<Ranked> = emptyList(),
+    val albums: List<Ranked> = emptyList(),
+    val artists: List<Ranked> = emptyList(),
+)
+
 data class StatsUi(
+    val periods: List<PeriodStats> = listOf(PeriodStats(), PeriodStats()),
     val totalMs: Long = 0,
     val todayMs: Long = 0,
     val weekMs: Long = 0,
@@ -82,12 +110,17 @@ class StatsViewModel @Inject constructor(db: RostoDatabase, library: LibraryRepo
         add(Calendar.DAY_OF_YEAR, -6)
     }.timeInMillis
 
+    private val monthStart: Long = Calendar.getInstance().apply {
+        set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
     val ui: StateFlow<StatsUi> = combine(
         db.history().observeTotalListened(),
-        db.history().observeSince(weekStart),
+        db.history().observeSince(minOf(weekStart, monthStart)),
         db.history().observeRecent(40),
         library.songs,
-    ) { total, week, recent, songs ->
+    ) { total, since, recent, songs ->
+        val week = since.filter { it.playedAt >= weekStart }
         val dayMs = 86_400_000L
         val fmt = SimpleDateFormat("EEE", Locale.getDefault())
         val days = (0..6).map { i ->
@@ -97,13 +130,29 @@ class StatsViewModel @Inject constructor(db: RostoDatabase, library: LibraryRepo
         }
         val byId = songs.associateBy { it.id }
         val listened = songs.filter { it.listenedMs > 0 }
+        // A period ranks what was played in it, by time listened.
+        fun period(from: Long): PeriodStats {
+            val plays = since.filter { it.playedAt >= from }
+            val bySong = plays.groupBy { it.songId }.mapNotNull { (id, p) -> byId[id]?.let { it to p.sumOf { h -> h.listenedMs } } }
+            return PeriodStats(
+                listenedMs = plays.sumOf { it.listenedMs },
+                distinct = bySong.size,
+                songs = bySong.sortedByDescending { it.second }.take(10).map { (s, ms) -> Ranked(s.title, s.artist, s.albumId, ms) },
+                albums = bySong.groupBy { it.first.albumId }.map { (id, l) -> Ranked(l.first().first.album, l.first().first.albumArtist.ifEmpty { l.first().first.artist }, id, l.sumOf { it.second }) }
+                    .sortedByDescending { it.listenedMs }.take(10),
+                artists = bySong.flatMap { (s, ms) -> com.rostomusic.app.domain.ArtistNames.split(s.artist).map { Triple(it, s.albumId, ms) } }
+                    .groupBy { it.first }.map { (name, l) -> Ranked(name, "", l.first().second, l.sumOf { it.third }) }
+                    .sortedByDescending { it.listenedMs }.take(10),
+            )
+        }
         StatsUi(
+            periods = listOf(period(monthStart), period(weekStart)),
             totalMs = total,
             todayMs = week.filter { it.playedAt >= weekStart + 6 * dayMs }.sumOf { it.listenedMs },
             weekMs = week.sumOf { it.listenedMs },
             days = days,
             topSongs = listened.sortedByDescending { it.listenedMs }.take(5).map { Ranked(it.title, it.artist, it.albumId, it.listenedMs) },
-            topArtists = listened.groupBy { it.artist }.map { (name, s) -> Ranked(name, "", s.first().albumId, s.sumOf { it.listenedMs }) }
+            topArtists = listened.flatMap { s -> com.rostomusic.app.domain.ArtistNames.split(s.artist).map { it to s } }.groupBy({ it.first }, { it.second }).map { (name, s) -> Ranked(name, "", s.first().albumId, s.sumOf { it.listenedMs }) }
                 .sortedByDescending { it.listenedMs }.take(5),
             topAlbums = listened.groupBy { it.albumId }.map { (id, s) -> Ranked(s.first().album, s.first().artist, id, s.sumOf { it.listenedMs }) }
                 .sortedByDescending { it.listenedMs }.take(5),
@@ -121,6 +170,7 @@ private fun listenTime(ms: Long): String {
 @Composable
 fun StatsScreen(nav: NavController) {
     val vm: StatsViewModel = hiltViewModel()
+    val app = com.rostomusic.app.ui.LocalApp.current
     val ui by vm.ui.collectAsStateWithLifecycle()
     val c = Rosto.colors
     val unknownArtist = stringResource(R.string.unknown_artist)
@@ -131,15 +181,62 @@ fun StatsScreen(nav: NavController) {
             EmptyState(R.drawable.ic_chart_column, stringResource(R.string.stats_empty_title), stringResource(R.string.stats_empty_body))
             return@Column
         }
+        var period by rememberSaveable { mutableIntStateOf(0) }
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        val p = ui.periods[period]
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = Space.screen, end = Space.screen, bottom = LocalBottomInset.current + Space.x4),
             verticalArrangement = Arrangement.spacedBy(Space.x3),
         ) {
             item {
+                Text(stringResource(R.string.stats_most_played), style = Rosto.type.display, color = c.textPrimary, modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(Space.x3))
+                // Period: one choice at a time.
+                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
+                    listOf(R.string.stats_this_month, R.string.stats_recently).forEachIndexed { i, label ->
+                        FilterChip(
+                            selected = period == i, onClick = { period = i }, label = { Text(stringResource(label)) },
+                            leadingIcon = if (period == i) ({ RIcon(R.drawable.ic_check, null, size = 18.dp) }) else null,
+                            modifier = Modifier.semantics { role = Role.RadioButton },
+                        )
+                    }
+                }
+            }
+            item {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
-                    StatTile(stringResource(R.string.stats_today), listenTime(ui.todayMs), Modifier.weight(1f))
-                    StatTile(stringResource(R.string.stats_total), listenTime(ui.totalMs), Modifier.weight(1f))
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(c.accentContainer).padding(Space.x4)) {
+                        Text(stringResource(R.string.stats_minutes), style = Rosto.type.caption, color = c.onAccentContainer)
+                        Text("%,d".format(Locale.getDefault(), p.listenedMs / 60_000), style = Rosto.type.display, color = c.onAccentContainer, maxLines = 1)
+                    }
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(c.card).padding(Space.x4)) {
+                        Text(stringResource(R.string.stats_distinct), style = Rosto.type.caption, color = c.textSecondary)
+                        Text(p.distinct.toString(), style = Rosto.type.display, color = c.textPrimary, maxLines = 1)
+                    }
+                }
+            }
+            item {
+                PrimaryTabRow(selectedTabIndex = tab, containerColor = c.background, contentColor = c.textPrimary) {
+                    listOf(R.string.tab_songs, R.string.tab_albums, R.string.tab_artists).forEachIndexed { i, label ->
+                        Tab(selected = tab == i, onClick = { tab = i }, text = { Text(stringResource(label), maxLines = 1) })
+                    }
+                }
+            }
+            val rows = when (tab) { 0 -> p.songs; 1 -> p.albums; else -> p.artists }
+            val top = rows.maxOfOrNull { it.listenedMs }?.coerceAtLeast(1) ?: 1
+            if (rows.isEmpty()) item { Text(stringResource(R.string.stats_period_empty), style = Rosto.type.body, color = c.textSecondary, modifier = Modifier.padding(vertical = Space.x4)) }
+            itemsIndexed(rows, key = { i, r -> "$i:${r.title}:${r.subtitle}:${r.albumId}" }) { i, r ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CoverArt(r.albumId, r.title, Modifier.size(48.dp), if (tab == 2) 24.dp else 12.dp)
+                    Spacer(Modifier.width(Space.x3))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title.ifEmpty { unknownArtist }, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOf(r.subtitle, listenTime(r.listenedMs)).filter { it.isNotEmpty() }.joinToString(" · "), style = Rosto.type.label, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    // Share of the top entry, as a short bar.
+                    Box(Modifier.width(72.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(c.surfaceAlt)) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(r.listenedMs.toFloat() / top).clip(RoundedCornerShape(3.dp)).background(c.accent))
+                    }
                 }
             }
             item {
@@ -175,59 +272,18 @@ fun StatsScreen(nav: NavController) {
                     }
                 }
             }
-            item { RankCard(stringResource(R.string.stats_top_songs), ui.topSongs, unknownArtist) }
-            item { RankCard(stringResource(R.string.stats_top_artists), ui.topArtists, unknownArtist) }
-            item { RankCard(stringResource(R.string.stats_top_albums), ui.topAlbums, unknownArtist) }
             if (ui.history.isNotEmpty()) {
                 item { Text(stringResource(R.string.stats_history), style = Rosto.type.title, color = c.textPrimary, modifier = Modifier.padding(top = Space.x2)) }
-                items(ui.history) { h ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CoverArt(h.song, Modifier.size(com.rostomusic.app.core.design.CoverSize.s), Radius.small)
-                        Spacer(Modifier.width(Space.x3))
-                        Column(Modifier.weight(1f)) {
-                            Text(h.song.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(h.song.artist.ifEmpty { unknownArtist }, style = Rosto.type.label, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Text(
-                            DateUtils.getRelativeTimeSpanString(h.playedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(),
-                            style = Rosto.type.caption, color = c.textMuted,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
-    val c = Rosto.colors
-    BentoCard(modifier) {
-        Column(Modifier.padding(Space.x4)) {
-            Text(label, style = Rosto.type.label, color = c.textSecondary)
-            Spacer(Modifier.height(Space.x2))
-            Text(value, style = Rosto.type.title, color = c.textPrimary, maxLines = 2)
-        }
-    }
-}
-
-@Composable
-private fun RankCard(title: String, rows: List<Ranked>, unknown: String) {
-    if (rows.isEmpty()) return
-    val c = Rosto.colors
-    BentoCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(Space.x4), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
-            Text(title, style = Rosto.type.heading, color = c.textPrimary)
-            rows.forEachIndexed { i, r ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text((i + 1).toString(), style = Rosto.type.label, color = c.textMuted, modifier = Modifier.width(20.dp))
-                    CoverArt(r.albumId, r.title, Modifier.size(com.rostomusic.app.core.design.CoverSize.s), Radius.small)
-                    Spacer(Modifier.width(Space.x3))
-                    Column(Modifier.weight(1f)) {
-                        Text(r.title.ifEmpty { unknown }, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (r.subtitle.isNotEmpty()) Text(r.subtitle, style = Rosto.type.label, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(listenTime(r.listenedMs), style = Rosto.type.label, color = c.textMuted)
+                itemsIndexed(ui.history, key = { _, h -> "${h.playedAt}:${h.song.id}" }) { i, h ->
+                    // The same card as the library's song list.
+                    com.rostomusic.app.ui.library.LibrarySongCard(
+                        h.song, first = i == 0, last = i == ui.history.lastIndex,
+                        isCurrent = false, isPlaying = false,
+                        onClick = { app.play(ui.history.map { it.song }, i) }, onPlay = { app.play(ui.history.map { it.song }, i) },
+                        onMenu = { app.songMenu.value = com.rostomusic.app.ui.SongMenu(h.song) },
+                        inset = false, showQuality = false,
+                        detail = DateUtils.getRelativeTimeSpanString(h.playedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(),
+                    )
                 }
             }
         }

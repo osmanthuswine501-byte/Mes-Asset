@@ -6,8 +6,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Song::class, Playlist::class, PlaylistSong::class, HistoryEntry::class, LyricsEntity::class, Bookmark::class, WaveformEntity::class, SongQuality::class],
-    version = 4,
+    entities = [Song::class, Playlist::class, PlaylistSong::class, HistoryEntry::class, LyricsEntity::class, Bookmark::class, WaveformEntity::class, SongQuality::class, AlbumFavorite::class],
+    version = 5,
     exportSchema = true,
 )
 abstract class RostoDatabase : RoomDatabase() {
@@ -18,6 +18,7 @@ abstract class RostoDatabase : RoomDatabase() {
     abstract fun bookmarks(): BookmarkDao
     abstract fun waveforms(): WaveformDao
     abstract fun quality(): SongQualityDao
+    abstract fun albumFavorites(): AlbumFavoriteDao
 }
 
 /** Version 2 adds the column for files read straight from storage. Nothing else changes, so no data is lost. */
@@ -39,5 +40,12 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("DROP TABLE IF EXISTS `song_quality`")
         db.execSQL("CREATE TABLE IF NOT EXISTS `song_quality` (`songId` INTEGER NOT NULL, `dateModified` INTEGER NOT NULL, `codecMime` TEXT NOT NULL, `bitDepth` INTEGER NOT NULL, `explicit` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`songId`))")
+    }
+}
+
+/** Version 5 adds the favourite albums. Nothing else changes. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `album_favorites` (`albumId` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`albumId`))")
     }
 }

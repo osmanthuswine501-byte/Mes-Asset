@@ -1,5 +1,22 @@
 package com.rostomusic.app.ui.home
 
+import com.rostomusic.app.ui.common.rememberOffMain
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.draw.blur
+import com.rostomusic.app.ui.go
+import androidx.compose.ui.semantics.customActions
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.material3.carousel.CarouselDefaults
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.rostomusic.app.core.design.Palette
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,6 +109,8 @@ private data class HeroPage(
     val onOpen: () -> Unit,
     val onPlay: () -> Unit,
     val song: Song? = null,
+    /** A song of the card's single album, for its animated cover (null: a mix of albums). */
+    val motionSong: Song? = null,
 )
 
 @Composable
@@ -103,21 +122,22 @@ fun HomeScreen(nav: NavController) {
     val loaded by app.library.loaded.collectAsStateWithLifecycle()
     val scan by app.library.scanState.collectAsStateWithLifecycle()
     val layout by vm.layout.collectAsStateWithLifecycle()
+    // The daily mix is computed once here, off the main thread, and handed down to the hero,
+    // the daily-mix section and the automatic lists instead of being recomputed in each of them.
+    val dailyMix = rememberOffMain(songs) { app.library.dailyMix(it) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + Space.x4)) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+    // Room below the last section for the floating "Tout mélanger" (56 dp + 16 dp margin).
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = LocalBottomInset.current + Space.x4 + 72.dp)) {
         item(key = "header") {
             com.rostomusic.app.ui.common.TopSearchBar(nav)
-            // Screen title as the anchor of the page, with "Tout mélanger" as a plain button beside it.
+            // Screen title as the anchor of the page; "Tout mélanger" is the screen's extended FAB.
             Row(
                 Modifier.fillMaxWidth().padding(start = Space.screen, end = Space.x3, top = Space.x4, bottom = Space.x3),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ScreenTitle(stringResource(R.string.nav_home), Modifier.weight(1f))
-                if (songs.isNotEmpty()) {
-                    com.rostomusic.app.core.design.SecondaryButton(
-                        stringResource(R.string.shuffle_all), { app.shuffle(songs) }, icon = R.drawable.ic_shuffle,
-                    )
-                }
             }
         }
 
@@ -141,14 +161,31 @@ fun HomeScreen(nav: NavController) {
         for (section in layout.sections) {
             if (!section.visible) continue
             item(key = section.id.name) {
-                Column(Modifier.padding(bottom = Space.x6)) { Section(section, layout, vm, nav) }
+                Column(Modifier.padding(bottom = Space.x6)) { Section(section, layout, vm, nav, dailyMix) }
             }
         }
+    }
+    if (songs.isNotEmpty()) {
+        // Small extended FAB (56 dp, primary container): the screen's one primary action.
+        // It folds to its icon once the list scrolls, and unfolds back at the top.
+        val shuffleLabel = stringResource(R.string.shuffle_all)
+        @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+        androidx.compose.material3.SmallExtendedFloatingActionButton(
+            text = { Text(shuffleLabel, style = androidx.compose.material3.MaterialTheme.typography.labelLargeEmphasized) },
+            icon = { RIcon(R.drawable.ic_shuffle, null, tint = androidx.compose.material3.MaterialTheme.colorScheme.onPrimaryContainer, size = 24.dp) },
+            onClick = { app.shuffle(songs) },
+            expanded = !listState.canScrollBackward && !com.rostomusic.app.core.design.largeText(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = Space.x4, bottom = LocalBottomInset.current + Space.x4)
+                .semantics { contentDescription = shuffleLabel },
+            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer,
+            contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
     }
 }
 
 @Composable
-private fun Section(section: HomeSection, layout: HomeLayout, vm: HomeViewModel, nav: NavController) {
+private fun Section(section: HomeSection, layout: HomeLayout, vm: HomeViewModel, nav: NavController, dailyMix: List<Song>) {
     val app = LocalApp.current
     val songs by app.library.songs.collectAsStateWithLifecycle()
     val albums by app.library.albums.collectAsStateWithLifecycle()
@@ -156,7 +193,7 @@ private fun Section(section: HomeSection, layout: HomeLayout, vm: HomeViewModel,
     val playlists by app.library.playlists.collectAsStateWithLifecycle()
     val unknownArtist = stringResource(R.string.unknown_artist)
     val unknownAlbum = stringResource(R.string.unknown_album)
-    fun openAlbum(id: Long) = nav.navigate(Routes.collection(CollectionType.ALBUM, id.toString()))
+    fun openAlbum(id: Long) = nav.go(Routes.collection(CollectionType.ALBUM, id.toString()))
     fun albumSongs(id: Long) = songs.filter { it.albumId == id }.sortedWith(compareBy({ it.disc }, { it.track }))
     fun songItems(list: List<Song>, metric: (Song) -> String = { "" }) = list.mapIndexed { i, s ->
         HomeItem("s${s.id}", s.title, s.artist.ifEmpty { unknownArtist }, s.albumId, s.album.ifEmpty { s.title }, { app.play(list, i) }, { app.play(list, i) }, metric(s), song = s)
@@ -168,38 +205,38 @@ private fun Section(section: HomeSection, layout: HomeLayout, vm: HomeViewModel,
     val playsLabel = @Composable { n: Int -> pluralStringResource(R.plurals.plays_count, n, n) }
 
     when (section.id) {
-        SectionId.HERO -> Hero(vm, nav)
+        SectionId.HERO -> Hero(vm, nav, layout, dailyMix)
         SectionId.SHORTCUTS -> Shortcuts(layout.shortcuts, section.style, nav)
         SectionId.PINNED -> Pinned(layout.pins, nav)
-        SectionId.DAILY_MIX -> DailyMix(nav)
+        SectionId.DAILY_MIX -> DailyMix(nav, dailyMix)
         SectionId.DISCOVER -> Discover(nav)
         SectionId.ARTIST_SPOTLIGHT -> Spotlight(vm, nav)
         SectionId.STATS -> Stats(vm, nav)
         SectionId.ALBUM_WALL -> AlbumWall(nav)
         SectionId.RECENT_PLAYED -> {
-            val list = remember(songs) { songs.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(12) }
+            val list = rememberOffMain(songs) { s -> s.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(12) }
             if (list.isEmpty()) return
             SectionHeader(
                 stringResource(R.string.section_recently_played), onAddAll = { app.enqueue(list) },
-                onSeeAll = { nav.navigate(Routes.collection(CollectionType.RECENT_PLAYED)) },
+                onSeeAll = { nav.go(Routes.collection(CollectionType.RECENT_PLAYED)) },
             )
             StyledItems(songItems(list), section.style)
         }
         SectionId.RECENT_ADDED -> {
-            val list = remember(albums) { albums.sortedByDescending { it.dateAdded }.take(12) }
+            val list = rememberOffMain(albums) { a -> a.sortedByDescending { it.dateAdded }.take(12) }
             SectionHeader(
                 stringResource(R.string.section_recently_added),
                 onAddAll = { app.enqueue(songs.sortedByDescending { it.dateAdded }.take(50)) },
-                onSeeAll = { nav.navigate(Routes.collection(CollectionType.RECENT_ADDED)) },
+                onSeeAll = { nav.go(Routes.collection(CollectionType.RECENT_ADDED)) },
             )
             StyledItems(albumItems(list), section.style)
         }
         SectionId.MOST_PLAYED -> {
-            val list = remember(songs) { songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount }.take(12) }
+            val list = rememberOffMain(songs) { s -> s.filter { it.playCount > 0 }.sortedByDescending { it.playCount }.take(12) }
             if (list.isEmpty()) return
             SectionHeader(
                 stringResource(R.string.section_most_played), onAddAll = { app.enqueue(list) },
-                onSeeAll = { nav.navigate(Routes.collection(CollectionType.MOST_PLAYED)) },
+                onSeeAll = { nav.go(Routes.collection(CollectionType.MOST_PLAYED)) },
             )
             val metrics = list.associate { it.id to playsLabel(it.playCount) }
             StyledItems(songItems(list) { metrics[it.id].orEmpty() }, section.style)
@@ -210,45 +247,62 @@ private fun Section(section: HomeSection, layout: HomeLayout, vm: HomeViewModel,
                 val first = remember(p, songs) { app.library.songsOf(ids.take(1)).firstOrNull() }
                 HomeItem(
                     "p${p.id}", p.name, pluralStringResource(R.plurals.songs_count, ids.size, ids.size), first?.albumId ?: -1, p.name,
-                    { nav.navigate(Routes.collection(CollectionType.PLAYLIST, p.id.toString())) }, { app.play(app.library.songsOf(ids), 0) },
+                    { nav.go(Routes.collection(CollectionType.PLAYLIST, p.id.toString())) }, { app.play(app.library.songsOf(ids), 0) },
                     sharedKey = com.rostomusic.app.core.design.coverKey(CollectionType.PLAYLIST, p.id.toString()),
                     artSong = first,
                 )
-            } else autoLists(nav)
-            SectionHeader(stringResource(R.string.tab_playlists), onSeeAll = { nav.navigate(Routes.library(5)) })
+            } else autoLists(nav, layout, dailyMix)
+            if (items.isEmpty()) return
+            SectionHeader(stringResource(R.string.tab_playlists), onSeeAll = { nav.go(Routes.library(5)) })
             StyledItems(items, section.style)
         }
         SectionId.ARTISTS -> {
-            val list = remember(artists) { artists.filter { it.name.isNotEmpty() }.sortedByDescending { it.songCount }.take(12) }
+            val list = rememberOffMain(artists) { a -> a.filter { it.name.isNotEmpty() }.sortedByDescending { it.songCount }.take(12) }
             if (list.isEmpty()) return
-            val byArtist = remember(songs) { songs.groupBy { it.artist } }
-            SectionHeader(stringResource(R.string.section_your_artists), onSeeAll = { nav.navigate(Routes.ARTISTS) })
+            val byArtist = rememberOffMain(songs) { all -> all.flatMap { s -> com.rostomusic.app.domain.ArtistNames.split(s.artist).map { it.lowercase() to s } }.groupBy({ it.first }, { it.second }) }
+            // The same photos as the Artists section (when artist info online is on).
+            val photos by app.artistPhotos.collectAsStateWithLifecycle()
+            val online = com.rostomusic.app.ui.LocalSettings.current.artistInfoOnline
+            SectionHeader(stringResource(R.string.section_your_artists), onSeeAll = { nav.go(Routes.ARTISTS) })
             StyledItems(
                 list.map { a ->
                     HomeItem(
-                        "r${a.name}", a.name, pluralStringResource(R.plurals.songs_count, a.songCount, a.songCount), a.albumId, a.name,
-                        { nav.navigate(Routes.collection(CollectionType.ARTIST, a.name)) },
+                        "r${a.name}", a.name, "", a.albumId, a.name,
+                        { nav.go(Routes.collection(CollectionType.ARTIST, a.name)) },
                         sharedKey = com.rostomusic.app.core.design.coverKey(CollectionType.ARTIST, a.name),
-                        artSong = byArtist[a.name]?.firstOrNull(),
+                        artSong = byArtist[a.name.lowercase()]?.firstOrNull(),
+                        photo = if (online) photos[a.name]?.takeIf { it.isNotEmpty() } else null,
                     )
                 },
-                section.style, round = true,
+                section.style, round = true, carousel = true,
             )
         }
     }
 }
 
 @Composable
-private fun autoLists(nav: NavController): List<HomeItem> {
+private fun autoLists(nav: NavController, layout: HomeLayout, dailyMix: List<Song>): List<HomeItem> {
     val app = LocalApp.current
     val songs by app.library.songs.collectAsStateWithLifecycle()
+    // Each list gets one entry on the page: the daily mix and the never-played songs are left out here
+    // when a shortcut, the hero card or their own section already shows them.
+    fun visible(id: SectionId) = layout.sections.any { it.id == id && it.visible }
+    val shortcuts = if (visible(SectionId.SHORTCUTS)) layout.shortcuts else emptyList()
+    val mixElsewhere = ShortcutId.DAILY_MIX in shortcuts || visible(SectionId.DAILY_MIX) || visible(SectionId.HERO)
+    val neverElsewhere = ShortcutId.NEVER_PLAYED in shortcuts || visible(SectionId.DISCOVER)
+    // The two filters run off the main thread, like the daily mix above: the song list is
+    // re-emitted after every track (play counts), and filtering it in composition stuttered.
+    val favorites = rememberOffMain(songs) { s -> s.filter { it.favorite } }
+    val neverPlayed = rememberOffMain(songs) { s -> s.filter { it.playCount == 0 } }
     return listOf(
-        Triple(CollectionType.FAVORITES, R.string.favorites, songs.filter { it.favorite }),
-        Triple(CollectionType.DAILY_MIX, R.string.daily_mix, app.library.dailyMix(songs)),
-        Triple(CollectionType.NEVER_PLAYED, R.string.never_played, songs.filter { it.playCount == 0 }),
-    ).filter { it.third.isNotEmpty() }.map { (type, label, list) ->
+        Triple(CollectionType.FAVORITES, R.string.favorites, favorites),
+        Triple(CollectionType.DAILY_MIX, R.string.daily_mix, dailyMix),
+        Triple(CollectionType.NEVER_PLAYED, R.string.never_played, neverPlayed),
+    ).filter { it.third.isNotEmpty() }
+        .filterNot { (it.first == CollectionType.DAILY_MIX && mixElsewhere) || (it.first == CollectionType.NEVER_PLAYED && neverElsewhere) }
+        .map { (type, label, list) ->
         val name = stringResource(label)
-        HomeItem(type, name, pluralStringResource(R.plurals.songs_count, list.size, list.size), list.first().albumId, name, { nav.navigate(Routes.collection(type)) }, { app.play(list, 0) },
+        HomeItem(type, name, pluralStringResource(R.plurals.songs_count, list.size, list.size), list.first().albumId, name, { nav.go(Routes.collection(type)) }, { app.play(list, 0) },
             sharedKey = com.rostomusic.app.core.design.coverKey(type, ""), artSong = list.first())
     }
 }
@@ -256,7 +310,7 @@ private fun autoLists(nav: NavController): List<HomeItem> {
 // Fixed sections
 
 @Composable
-private fun Hero(vm: HomeViewModel, nav: NavController) {
+private fun Hero(vm: HomeViewModel, nav: NavController, layout: HomeLayout, dailyMix: List<Song>) {
     val app = LocalApp.current
     val c = Rosto.colors
     val songs by app.library.songs.collectAsStateWithLifecycle()
@@ -265,8 +319,7 @@ private fun Hero(vm: HomeViewModel, nav: NavController) {
     val week by vm.week.collectAsStateWithLifecycle()
     val unknownArtist = stringResource(R.string.unknown_artist)
     val unknownAlbum = stringResource(R.string.unknown_album)
-    val recentPlayed = remember(songs) { songs.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(12) }
-    val dailyMix = remember(songs) { app.library.dailyMix(songs) }
+    val recentPlayed = rememberOffMain(songs) { s -> s.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(12) }
     val latest = remember(albums) { albums.maxByOrNull { it.dateAdded } }
     val pages = buildList {
         val resume = state.song ?: recentPlayed.firstOrNull()
@@ -274,20 +327,24 @@ private fun Hero(vm: HomeViewModel, nav: NavController) {
             R.string.hero_resume, resume.title, resume.artist.ifEmpty { unknownArtist }, resume.albumId, resume.album.ifEmpty { resume.title },
             onOpen = { if (state.song != null) app.expandPlayer() else app.play(recentPlayed, 0) },
             onPlay = { if (state.song != null) app.player.toggle() else app.play(recentPlayed, 0) },
-            song = resume,
+            song = resume, motionSong = resume,
         ))
-        dailyMix.firstOrNull()?.let { first ->
+        // The daily mix gets one entry on the page: no hero card when a shortcut or its own section already shows it.
+        val mixElsewhere = ShortcutId.DAILY_MIX in layout.shortcuts && layout.sections.any { it.id == SectionId.SHORTCUTS && it.visible } ||
+            layout.sections.any { it.id == SectionId.DAILY_MIX && it.visible }
+        if (!mixElsewhere) dailyMix.firstOrNull()?.let { first ->
             add(HeroPage(
                 R.string.hero_daily_mix, stringResource(R.string.daily_mix), pluralStringResource(R.plurals.songs_count, dailyMix.size, dailyMix.size),
                 first.albumId, first.album.ifEmpty { first.title },
-                onOpen = { nav.navigate(Routes.collection(CollectionType.DAILY_MIX)) }, onPlay = { app.play(dailyMix, 0) },
+                onOpen = { nav.go(Routes.collection(CollectionType.DAILY_MIX)) }, onPlay = { app.play(dailyMix, 0) },
             ))
         }
         latest?.let { album ->
             add(HeroPage(
                 R.string.hero_recently_added, album.title.ifEmpty { unknownAlbum }, album.artist.ifEmpty { unknownArtist }, album.id, album.title,
-                onOpen = { nav.navigate(Routes.collection(CollectionType.ALBUM, album.id.toString())) },
+                onOpen = { nav.go(Routes.collection(CollectionType.ALBUM, album.id.toString())) },
                 onPlay = { app.play(songs.filter { it.albumId == album.id }.sortedWith(compareBy({ it.disc }, { it.track })), 0) },
+                motionSong = songs.firstOrNull { it.albumId == album.id },
             ))
         }
     }
@@ -295,44 +352,77 @@ private fun Hero(vm: HomeViewModel, nav: NavController) {
     HeroCarousel(pages, Modifier.padding(horizontal = Space.screen).fillMaxWidth().height(280.dp))
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HeroCarousel(pages: List<HeroPage>, modifier: Modifier = Modifier) {
     val c = Rosto.colors
+    val itemShape = RoundedCornerShape(28.dp)
     if (pages.isEmpty()) {
-        BentoCard(modifier) {}
+        Box(modifier.clip(itemShape).background(c.card))
         return
     }
-    val pager = rememberPagerState { pages.size }
-    BentoCard(modifier) {
-        HorizontalPager(pager, Modifier.fillMaxSize()) { index ->
+    val state = rememberCarouselState { pages.size }
+    val scope = rememberCoroutineScope()
+    // Native Material carousel, one item wide: the frame clips the neighbours at rest,
+    // a swipe (or the arrows) moves to the next item with the carousel's own snap.
+    // The swipe moves between items; screen readers and switch access get previous / next as actions
+    // (the carousel's non-gesture alternative), so no arrows sit on the picture.
+    val previous = stringResource(R.string.cd_carousel_previous)
+    val next = stringResource(R.string.cd_carousel_next)
+    BoxWithConstraints(modifier.clip(itemShape).semantics {
+        if (pages.size > 1) customActions = listOf(
+            androidx.compose.ui.semantics.CustomAccessibilityAction(previous) { val i = state.currentItem; if (i > 0) { scope.launch { state.animateScrollToItem(i - 1) }; true } else false },
+            androidx.compose.ui.semantics.CustomAccessibilityAction(next) { val i = state.currentItem; if (i < pages.lastIndex) { scope.launch { state.animateScrollToItem(i + 1) }; true } else false },
+        )
+    }) {
+        HorizontalUncontainedCarousel(
+            state = state,
+            itemWidth = maxWidth,
+            modifier = Modifier.fillMaxSize(),
+            itemSpacing = 8.dp,
+            flingBehavior = CarouselDefaults.singleAdvanceFlingBehavior(state),
+        ) { index ->
             val page = pages[index]
-            Column(Modifier.fillMaxSize().clickable(role = Role.Button, onClick = page.onOpen)) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (page.song != null) CoverArt(page.song, Modifier.fillMaxSize(), radius = 0.dp) else CoverArt(page.albumId, page.seed, Modifier.fillMaxSize(), radius = 0.dp)
-                    if (pages.size > 1) {
-                        Row(
-                            Modifier.align(Alignment.TopStart).padding(Space.x3).clip(CircleShape).background(c.card).padding(horizontal = Space.x2, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(Space.x1),
-                        ) {
-                            repeat(pages.size) { i ->
-                                Box(Modifier.size(6.dp).clip(CircleShape).background(if (i == index) c.textPrimary else c.textMuted.copy(alpha = 0.4f)))
+            val pill = com.rostomusic.app.core.design.rememberPillColors(
+                page.song?.artUri ?: Song.albumArtUri(page.albumId),
+                com.rostomusic.app.core.design.PillColors(c.card, c.textPrimary, c.textSecondary, c.accent, c.onAccent),
+            )
+            Box(Modifier.fillMaxSize().maskClip(itemShape).background(pill.container)) {
+                // Cover, page title and colour are one click target; the play button sits beside it.
+                Column(Modifier.fillMaxSize().clickable(role = Role.Button, onClick = page.onOpen)) {
+                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                        // Large single-cover cards animate; the daily mix (several albums) keeps its picture.
+                        val motion = com.rostomusic.app.ui.common.rememberAlbumMotion(page.motionSong)
+                        if (motion.showStill) {
+                            if (page.song != null) CoverArt(page.song, Modifier.fillMaxSize(), radius = 0.dp) else CoverArt(page.albumId, page.seed, Modifier.fillMaxSize(), radius = 0.dp)
+                        }
+                        val playingHere = page.song != null && page.song.id == com.rostomusic.app.core.design.LocalNowPlaying.current.songId
+                        com.rostomusic.app.ui.common.MotionLayer(motion, limited = true, followMusic = playingHere)
+                        // The picture melts into its own colour over its last fifth, like the player.
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.8f to Color.Transparent, 1f to pill.container)))
+                        if (pages.size > 1) {
+                            Row(
+                                Modifier.align(Alignment.TopStart).padding(Space.x3).clip(CircleShape).background(pill.container).padding(horizontal = Space.x2, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(Space.x1),
+                            ) {
+                                repeat(pages.size) { i ->
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(if (i == index) pill.content else pill.content.copy(alpha = 0.4f)))
+                                }
                             }
                         }
                     }
-                }
-                Row(Modifier.fillMaxWidth().padding(start = Space.x4, end = Space.x3, top = Space.x3, bottom = Space.x3), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(page.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(page.subtitle, style = Rosto.type.label, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.fillMaxWidth().padding(start = Space.x4, end = 72.dp, top = Space.x2, bottom = Space.x3)) {
+                        Text(page.title, style = Rosto.type.bodyStrong, color = pill.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(page.subtitle, style = Rosto.type.label, color = pill.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    val description = stringResource(R.string.cd_play_item, page.title)
-                    Box(
-                        Modifier.size(Space.touch).clip(CircleShape).background(c.accent)
-                            .clickable(role = Role.Button, onClick = page.onPlay)
-                            .semantics { contentDescription = description },
-                        contentAlignment = Alignment.Center,
-                    ) { RIcon(R.drawable.ic_play_filled, null, tint = c.onAccent, size = 18.dp) }
                 }
+                val description = stringResource(R.string.cd_play_item, page.title)
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(end = Space.x3, bottom = Space.x2).size(Space.touch).clip(CircleShape).background(pill.accent)
+                        .clickable(role = Role.Button, onClick = page.onPlay)
+                        .semantics { contentDescription = description },
+                    contentAlignment = Alignment.Center,
+                ) { RIcon(R.drawable.ic_play_filled, null, tint = pill.onAccent, size = 18.dp) }
             }
         }
     }
@@ -361,14 +451,14 @@ fun shortcutLabel(id: ShortcutId) = when (id) {
 }
 
 private fun openShortcut(id: ShortcutId, nav: NavController) = when (id) {
-    ShortcutId.FAVORITES -> nav.navigate(Routes.collection(CollectionType.FAVORITES))
-    ShortcutId.RECENT -> nav.navigate(Routes.collection(CollectionType.RECENT_PLAYED))
-    ShortcutId.MOST_PLAYED -> nav.navigate(Routes.collection(CollectionType.MOST_PLAYED))
-    ShortcutId.NEVER_PLAYED -> nav.navigate(Routes.collection(CollectionType.NEVER_PLAYED))
-    ShortcutId.DAILY_MIX -> nav.navigate(Routes.collection(CollectionType.DAILY_MIX))
-    ShortcutId.ALBUMS -> nav.navigate(Routes.ALBUMS)
-    ShortcutId.ARTISTS -> nav.navigate(Routes.ARTISTS)
-    ShortcutId.STATS -> nav.navigate(Routes.STATS)
+    ShortcutId.FAVORITES -> nav.go(Routes.collection(CollectionType.FAVORITES))
+    ShortcutId.RECENT -> nav.go(Routes.collection(CollectionType.RECENT_PLAYED))
+    ShortcutId.MOST_PLAYED -> nav.go(Routes.collection(CollectionType.MOST_PLAYED))
+    ShortcutId.NEVER_PLAYED -> nav.go(Routes.collection(CollectionType.NEVER_PLAYED))
+    ShortcutId.DAILY_MIX -> nav.go(Routes.collection(CollectionType.DAILY_MIX))
+    ShortcutId.ALBUMS -> nav.go(Routes.ALBUMS)
+    ShortcutId.ARTISTS -> nav.go(Routes.ARTISTS)
+    ShortcutId.STATS -> nav.go(Routes.STATS)
 }
 
 @Composable
@@ -377,71 +467,30 @@ private fun Shortcuts(ids: List<ShortcutId>, style: SectionStyle, nav: NavContro
     val app = LocalApp.current
     val songs by app.library.songs.collectAsStateWithLifecycle()
     if (ids.isEmpty()) return
-    if (style == SectionStyle.TILES) {
-        Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val wide = ids.take(2)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                wide.forEach { id ->
-                    val count = when (id) {
-                        ShortcutId.FAVORITES -> songs.count { it.favorite }
-                        ShortcutId.NEVER_PLAYED -> songs.count { it.playCount == 0 }
-                        ShortcutId.DAILY_MIX -> minOf(30, songs.size)
-                        else -> -1
-                    }
-                    val tilePress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                    val tileCorner = com.rostomusic.app.core.design.morphCorner(tilePress, rest = Radius.tile, pressed = 28.dp)
+    // Two columns of tonal tiles (secondary container): a 24 dp icon beside a Label Large name on up
+    // to two lines, so no name is cut off. Both shortcut styles use it.
+    val container = MaterialTheme.colorScheme.secondaryContainer
+    val onContainer = MaterialTheme.colorScheme.onSecondaryContainer
+    Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
+        ids.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
+                pair.forEach { id ->
+                    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Row(
-                        Modifier.weight(1f).height(80.dp).pressScale(tilePress).clip(RoundedCornerShape(tileCorner)).background(c.card)
-                            .clickable(tilePress, androidx.compose.foundation.LocalIndication.current, role = Role.Button) { openShortcut(id, nav) }.padding(horizontal = Space.x4),
+                        Modifier.weight(1f).pressScale(press).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(container)
+                            .clickable(press, androidx.compose.foundation.LocalIndication.current, role = Role.Button) { openShortcut(id, nav) }
+                            .padding(horizontal = Space.x4, vertical = Space.x2),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RIcon(shortcutIcon(id), null, tint = c.textPrimary, size = 22.dp)
+                        RIcon(shortcutIcon(id), null, tint = onContainer, size = 24.dp)
                         Spacer(Modifier.width(Space.x3))
-                        Column {
-                            Text(stringResource(shortcutLabel(id)), style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1)
-                            if (count >= 0) Text(pluralStringResource(R.plurals.songs_count, count, count), style = Rosto.type.caption, color = c.textSecondary)
-                        }
+                        Text(
+                            stringResource(shortcutLabel(id)), style = MaterialTheme.typography.labelLarge, color = onContainer,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                if (wide.size == 1) Spacer(Modifier.weight(1f))
-            }
-            ids.drop(2).chunked(4).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { id ->
-                        Column(
-                            Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                                .clickable(role = Role.Button) { openShortcut(id, nav) },
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                        ) {
-                            RIcon(shortcutIcon(id), null, tint = c.textPrimary, size = 20.dp)
-                            Spacer(Modifier.height(6.dp))
-                            Text(stringResource(shortcutLabel(id)), style = Rosto.type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    } else {
-        // Rectangular tiles, icon and name side by side: no icons in circles.
-        Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
-            ids.take(4).chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
-                    pair.forEach { id ->
-                        val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                        Row(
-                            Modifier.weight(1f).pressScale(press).height(56.dp).clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                                .clickable(press, androidx.compose.foundation.LocalIndication.current, role = Role.Button) { openShortcut(id, nav) }
-                                .padding(horizontal = Space.x4),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RIcon(shortcutIcon(id), null, tint = c.textPrimary, size = 22.dp)
-                            Spacer(Modifier.width(Space.x3))
-                            Text(stringResource(shortcutLabel(id)), style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -478,7 +527,7 @@ private fun Pinned(pins: List<String>, nav: NavController) {
             else -> labels[type] ?: key
         }
         val subtitle = listOfNotNull(kinds[type], songsCount(list.size)).joinToString(" · ")
-        PinUi(pin, type, title, subtitle, list.distinctBy { it.albumId }.take(4)) { nav.navigate(Routes.collection(type, key)) }
+        PinUi(pin, type, title, subtitle, list.distinctBy { it.albumId }.take(4)) { nav.go(Routes.collection(type, key)) }
     }
     SectionHeader(stringResource(R.string.section_pinned))
     if (items.isEmpty()) {
@@ -488,74 +537,59 @@ private fun Pinned(pins: List<String>, nav: NavController) {
         )
         return
     }
-    Row(Modifier.padding(horizontal = Space.screen).fillMaxWidth().height(312.dp), horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
-        val first = items[0]
-        Column(
-            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                .clickable(role = Role.Button, onClick = first.open).padding(Space.x4),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                first.covers.chunked(2).take(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        pair.forEach { CoverArt(it, Modifier.weight(1f).height(64.dp), Radius.small) }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-            Column {
-                Text(first.title, style = Rosto.type.heading, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(first.subtitle, style = Rosto.type.label, color = c.textSecondary, maxLines = 1)
+    // Full-bleed square tiles, two per row; artists get a round photo.
+    Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
+        items.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
+                pair.forEach { PinTile(it, Modifier.weight(1f)) }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
-            for (i in 1..2) {
-                val pin = items.getOrNull(i)
-                if (pin == null) Spacer(Modifier.weight(1f))
-                else if (pin.type == CollectionType.ARTIST) {
-                    Row(
-                        Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                            .clickable(role = Role.Button, onClick = pin.open).padding(Space.x3),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        pin.covers.firstOrNull()?.let { CoverArt(it, Modifier.size(com.rostomusic.app.core.design.CoverSize.l)) } ?: CoverArt(-1, pin.title, Modifier.size(com.rostomusic.app.core.design.CoverSize.l))
-                        Spacer(Modifier.width(Space.x3))
-                        Column(Modifier.weight(1f)) {
-                            Text(pin.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(pin.subtitle, style = Rosto.type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                } else {
-                    Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(Radius.tile)).clickable(role = Role.Button, onClick = pin.open)) {
-                        pin.covers.firstOrNull()?.let { CoverArt(it, Modifier.fillMaxSize(), radius = 0.dp) } ?: CoverArt(-1, pin.title, Modifier.fillMaxSize(), radius = 0.dp)
-                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(c.card).padding(horizontal = Space.x3, vertical = Space.x2)) {
-                            Text(pin.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(pin.subtitle, style = Rosto.type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        }
-    }
-    val rest = items.drop(3)
-    if (rest.isNotEmpty()) {
-        Spacer(Modifier.height(Space.x3))
-        StyledItems(rest.map { HomeItem(it.key, it.title, it.subtitle, -1, it.title, it.open, artSong = it.covers.firstOrNull()) }, SectionStyle.WIDE)
     }
 }
 
 @Composable
-private fun DailyMix(nav: NavController) {
+private fun PinTile(pin: PinUi, modifier: Modifier) {
+    val app = LocalApp.current
+    val c = Rosto.colors
+    val artist = pin.type == CollectionType.ARTIST
+    Box(
+        modifier.aspectRatio(1f).clip(RoundedCornerShape(Radius.tile)).background(c.card)
+            .clickable(role = Role.Button, onClick = pin.open).semantics(mergeDescendants = true) {},
+    ) {
+        if (artist) {
+            val photo = remember(pin.title) { app.artistPhoto(pin.title) }
+            Column(Modifier.fillMaxSize().padding(Space.x3), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.weight(1f).aspectRatio(1f).clip(CircleShape).background(c.surfaceAlt)) {
+                    pin.covers.firstOrNull()?.let { CoverArt(it, Modifier.fillMaxSize(), radius = 0.dp) }
+                    if (photo != null) AsyncImage(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                Spacer(Modifier.height(Space.x2))
+                Text(pin.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(pin.subtitle, style = Rosto.type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            pin.covers.firstOrNull()?.let { CoverArt(it, Modifier.fillMaxSize(), radius = 0.dp) } ?: CoverArt(-1, pin.title, Modifier.fillMaxSize(), radius = 0.dp)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.72f))))
+            Column(Modifier.align(Alignment.BottomStart).padding(Space.x3)) {
+                Text(pin.title, style = Rosto.type.heading, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(pin.subtitle, style = Rosto.type.caption, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyMix(nav: NavController, mix: List<Song>) {
     val app = LocalApp.current
     val c = Rosto.colors
     val songs by app.library.songs.collectAsStateWithLifecycle()
-    val mix = remember(songs) { app.library.dailyMix(songs) }
     if (mix.isEmpty()) return
     val covers = remember(mix) { mix.distinctBy { it.albumId }.take(3) }
     Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                .clickable(role = Role.Button) { nav.navigate(Routes.collection(CollectionType.DAILY_MIX)) }.padding(Space.x4),
+                .clickable(role = Role.Button) { nav.go(Routes.collection(CollectionType.DAILY_MIX)) }.padding(Space.x4),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(Modifier.fillMaxWidth().height(192.dp), horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
@@ -581,13 +615,13 @@ private fun DailyMix(nav: NavController) {
         val weekAgo = remember { System.currentTimeMillis() - 7 * 86_400_000L }
         Row(Modifier.height(84.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             InfoTile(null, songs.count { it.playCount == 0 }.toString(), stringResource(R.string.never_played), Modifier.weight(1f).fillMaxHeight()) {
-                nav.navigate(Routes.collection(CollectionType.NEVER_PLAYED))
+                nav.go(Routes.collection(CollectionType.NEVER_PLAYED))
             }
             InfoTile(null, songs.count { it.favorite }.toString(), stringResource(R.string.favorites), Modifier.weight(1f).fillMaxHeight()) {
-                nav.navigate(Routes.collection(CollectionType.FAVORITES))
+                nav.go(Routes.collection(CollectionType.FAVORITES))
             }
             InfoTile(null, songs.count { it.dateAdded >= weekAgo }.toString(), stringResource(R.string.added_this_week), Modifier.weight(1f).fillMaxHeight()) {
-                nav.navigate(Routes.collection(CollectionType.RECENT_ADDED))
+                nav.go(Routes.collection(CollectionType.RECENT_ADDED))
             }
         }
     }
@@ -600,72 +634,62 @@ private fun Discover(nav: NavController) {
     val songs by app.library.songs.collectAsStateWithLifecycle()
     val albums by app.library.albums.collectAsStateWithLifecycle()
     val genres by app.library.genres.collectAsStateWithLifecycle()
-    val never = remember(songs) { songs.filter { it.playCount == 0 }.sortedByDescending { it.dateAdded } }
+    val never = rememberOffMain(songs) { s -> s.filter { it.playCount == 0 }.sortedByDescending { it.dateAdded } }
     val day = System.currentTimeMillis() / 86_400_000L
     val genre = remember(genres, day) { genres.filter { it.songCount >= 3 }.ifEmpty { genres }.let { if (it.isEmpty()) null else it[Random(day).nextInt(it.size)] } }
+    var pick by remember { mutableStateOf(0) }
+    val album = remember(albums, pick) { albums.randomOrNull() }
+    val albumSong = remember(album, songs) { album?.let { a -> songs.firstOrNull { it.albumId == a.id } } }
+    val genreCovers = rememberOffMain(genre to songs) { (g, _) -> g?.let { app.library.collectionNow(CollectionType.GENRE, it.name).distinctBy { s -> s.albumId }.take(4) }.orEmpty() }
+    val scrim = Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))
     SectionHeader(stringResource(R.string.section_discover))
     Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
-        Row(Modifier.fillMaxWidth().height(268.dp), horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
-            Column(
-                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                    .clickable(role = Role.Button) { nav.navigate(Routes.collection(CollectionType.NEVER_PLAYED)) }.padding(Space.x4),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Box(Modifier.fillMaxWidth().height(140.dp)) {
-                    val ids = never.distinctBy { it.albumId }.take(3)
-                    ids.getOrNull(2)?.let { CoverArt(it, Modifier.size(com.rostomusic.app.core.design.CoverSize.l).offset(0.dp, 20.dp).rotate(-8f), radius = Radius.cover) }
-                    ids.getOrNull(1)?.let { CoverArt(it, Modifier.size(com.rostomusic.app.core.design.CoverSize.l).offset(30.dp, 6.dp).rotate(4f), radius = Radius.cover) }
-                    ids.getOrNull(0)?.let { CoverArt(it, Modifier.size(com.rostomusic.app.core.design.CoverSize.l).offset(56.dp, 32.dp), radius = Radius.cover) }
-                }
-                Column {
-                    Text(stringResource(R.string.to_discover), style = Rosto.type.heading, color = c.textPrimary)
-                    Text(pluralStringResource(R.plurals.never_played_count, never.size, never.size), style = Rosto.type.label, color = c.textSecondary)
-                }
+        // "À découvrir": a blurred wall of the unplayed records, the count, and play.
+        Box(
+            Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(Radius.tile)).background(c.card)
+                .clickable(role = Role.Button) { nav.go(Routes.collection(CollectionType.NEVER_PLAYED)) },
+        ) {
+            Row(Modifier.fillMaxSize().blur(18.dp)) {
+                never.distinctBy { it.albumId }.take(4).forEach { CoverArt(it, Modifier.weight(1f).fillMaxHeight(), radius = 0.dp) }
             }
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
-                InfoTile(
-                    R.drawable.ic_shuffle, stringResource(R.string.random_album), stringResource(R.string.random_album_hint),
-                    Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                    if (albums.isNotEmpty()) nav.navigate(Routes.collection(CollectionType.ALBUM, albums.random().id.toString()))
+            Box(Modifier.fillMaxSize().background(scrim))
+            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(Space.x4), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.to_discover), style = Rosto.type.title, color = Color.White)
+                    Text(pluralStringResource(R.plurals.never_played_count, never.size, never.size), style = Rosto.type.label, color = Color.White.copy(alpha = 0.8f))
                 }
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                        .clickable(enabled = genre != null, role = Role.Button) { genre?.let { nav.navigate(Routes.collection(CollectionType.GENRE, it.name)) } }
-                        .padding(Space.x4),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    if (genre != null) Badge(genre.name, hueSeed = genre.name)
-                    Column {
-                        Text(stringResource(R.string.genre_of_day), style = Rosto.type.bodyStrong, color = c.textPrimary)
-                        Text(
-                            genre?.let { pluralStringResource(R.plurals.songs_count, it.songCount, it.songCount) } ?: stringResource(R.string.no_genre),
-                            style = Rosto.type.caption, color = c.textSecondary,
-                        )
-                    }
-                }
+                if (never.isNotEmpty()) IconBtn(R.drawable.ic_play_filled, stringResource(R.string.cd_play_item, stringResource(R.string.to_discover)), { app.shuffle(never) }, tint = c.onAccent, container = c.accent, size = 56.dp, iconSize = 20.dp)
             }
         }
-        if (never.isNotEmpty()) {
-            Text(stringResource(R.string.added_not_played), style = Rosto.type.heading, color = c.textPrimary, modifier = Modifier.padding(top = Space.x2))
-            never.take(3).forEachIndexed { i, s ->
-                val now = com.rostomusic.app.core.design.LocalNowPlaying.current
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(com.rostomusic.app.core.design.Radius.image))
-                        .background(if (now.songId == s.id) c.accent.copy(alpha = com.rostomusic.app.core.design.Alpha.NOW_PLAYING) else Color.Transparent)
-                        .clickable { app.play(never, i) }.padding(start = if (now.songId == s.id) Space.x3 else 0.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(48.dp)) {
-                        CoverArt(s, Modifier.matchParentSize(), Radius.small)
-                        if (now.songId == s.id) com.rostomusic.app.core.design.NowPlayingOverlay(now.playing, Modifier.matchParentSize().clip(RoundedCornerShape(Radius.image)))
+        Row(Modifier.fillMaxWidth().height(184.dp), horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
+            // Random album: its own cover; the shuffle button picks another.
+            Box(
+                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.tile)).background(c.card)
+                    .clickable(enabled = album != null, role = Role.Button) { album?.let { nav.go(Routes.collection(CollectionType.ALBUM, it.id.toString())) } },
+            ) {
+                albumSong?.let { CoverArt(it, Modifier.fillMaxSize(), radius = 0.dp) }
+                Box(Modifier.fillMaxSize().background(scrim))
+                IconBtn(R.drawable.ic_shuffle, stringResource(R.string.random_album_hint), { pick++ }, tint = Color.White, container = Color.Black.copy(alpha = 0.35f), modifier = Modifier.align(Alignment.TopEnd).padding(Space.x2))
+                Column(Modifier.align(Alignment.BottomStart).padding(Space.x3)) {
+                    Text(stringResource(R.string.random_album), style = Rosto.type.caption, color = Color.White.copy(alpha = 0.8f))
+                    Text(album?.title.orEmpty(), style = Rosto.type.bodyStrong, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            // Genre of the day: its covers, the name set large over them.
+            Box(
+                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.tile)).background(c.card)
+                    .clickable(enabled = genre != null, role = Role.Button) { genre?.let { nav.go(Routes.collection(CollectionType.GENRE, it.name)) } },
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    genreCovers.chunked(2).forEach { pair ->
+                        Row(Modifier.weight(1f)) { pair.forEach { CoverArt(it, Modifier.weight(1f).fillMaxHeight(), radius = 0.dp) }; if (pair.size == 1) Spacer(Modifier.weight(1f)) }
                     }
-                    Spacer(Modifier.width(Space.x3))
-                    Column(Modifier.weight(1f)) {
-                        Text(s.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${s.artist.ifEmpty { stringResource(R.string.unknown_artist) }} · ${formatDuration(s.duration)}", style = Rosto.type.label, color = c.textSecondary, maxLines = 1)
-                    }
-                    IconBtn(R.drawable.ic_plus, stringResource(R.string.add_to_queue), { app.enqueue(listOf(s)) }, tint = c.textSecondary)
+                }
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+                Column(Modifier.align(Alignment.BottomStart).padding(Space.x3)) {
+                    Text(stringResource(R.string.genre_of_day), style = Rosto.type.caption, color = Color.White.copy(alpha = 0.8f))
+                    Text(genre?.name ?: stringResource(R.string.no_genre), style = Rosto.type.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    genre?.let { Text(pluralStringResource(R.plurals.songs_count, it.songCount, it.songCount), style = Rosto.type.caption, color = Color.White.copy(alpha = 0.8f)) }
                 }
             }
         }
@@ -680,16 +704,16 @@ private fun Spotlight(vm: HomeViewModel, nav: NavController) {
     val artist = top ?: return
     Box(
         Modifier.padding(horizontal = Space.screen).fillMaxWidth().height(240.dp).clip(RoundedCornerShape(Radius.tile))
-            .clickable(role = Role.Button) { nav.navigate(Routes.collection(CollectionType.ARTIST, artist.name)) },
+            .clickable(role = Role.Button) { nav.go(Routes.collection(CollectionType.ARTIST, artist.name)) },
     ) {
-        val artistSong = LocalApp.current.library.songs.collectAsStateWithLifecycle().value.firstOrNull { it.artist == artist.name }
+        val artistSong = LocalApp.current.library.songs.collectAsStateWithLifecycle().value.firstOrNull { com.rostomusic.app.domain.ArtistNames.has(it.artist, artist.name) }
         if (artistSong != null) CoverArt(artistSong, Modifier.fillMaxSize(), radius = 0.dp) else CoverArt(-1, artist.name, Modifier.fillMaxSize(), radius = 0.dp)
         image?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to c.background)))
         Column(Modifier.align(Alignment.BottomStart).padding(Space.x5)) {
             Text(artist.name, style = Rosto.type.display, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                pluralStringResource(R.plurals.songs_count, artist.songCount, artist.songCount) + " · " + listenLabel(artist.listenedMs),
+                listenLabel(artist.listenedMs),
                 style = Rosto.type.label, color = c.textSecondary,
             )
         }
@@ -710,7 +734,7 @@ private fun Stats(vm: HomeViewModel, nav: NavController) {
     val recent by vm.recentPlays.collectAsStateWithLifecycle()
     val dayFormat = remember { java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()) }
     Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
-        BentoCard(Modifier.fillMaxWidth(), onClick = { nav.navigate(Routes.STATS) }) {
+        BentoCard(Modifier.fillMaxWidth(), onClick = { nav.go(Routes.STATS) }) {
             Column(Modifier.padding(Space.x4)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f)) {
@@ -750,11 +774,11 @@ private fun Stats(vm: HomeViewModel, nav: NavController) {
         Row(Modifier.height(88.dp), horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
             Row(
                 Modifier.weight(2f).fillMaxHeight().clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                    .clickable(enabled = top != null, role = Role.Button) { top?.let { nav.navigate(Routes.collection(CollectionType.ARTIST, it.name)) } }
+                    .clickable(enabled = top != null, role = Role.Button) { top?.let { nav.go(Routes.collection(CollectionType.ARTIST, it.name)) } }
                     .padding(Space.x3),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val topSong = LocalApp.current.library.songs.collectAsStateWithLifecycle().value.firstOrNull { it.artist == top?.name }
+                val topSong = LocalApp.current.library.songs.collectAsStateWithLifecycle().value.firstOrNull { top != null && com.rostomusic.app.domain.ArtistNames.has(it.artist, top!!.name) }
                 if (topSong != null) CoverArt(topSong, Modifier.size(com.rostomusic.app.core.design.CoverSize.l)) else CoverArt(-1, top?.name.orEmpty(), Modifier.size(com.rostomusic.app.core.design.CoverSize.l))
                 Spacer(Modifier.width(Space.x3))
                 Column {
@@ -781,7 +805,14 @@ private fun Stats(vm: HomeViewModel, nav: NavController) {
                     Spacer(Modifier.width(Space.x3))
                     Column(Modifier.weight(1f)) {
                         Text(r.song.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(r.song.artist.ifEmpty { stringResource(R.string.unknown_artist) }, style = Rosto.type.label, color = c.textSecondary, maxLines = 1)
+                        val openArtists = com.rostomusic.app.core.design.LocalOpenArtists.current
+                        val names = remember(r.song.artist) { com.rostomusic.app.domain.ArtistNames.split(r.song.artist) }
+                        Text(
+                            r.song.artist.ifEmpty { stringResource(R.string.unknown_artist) }, style = Rosto.type.label, color = c.textSecondary, maxLines = 1,
+                            modifier = if (names.isEmpty()) Modifier else Modifier.clickable(
+                                onClickLabel = stringResource(R.string.cd_open_artist), role = androidx.compose.ui.semantics.Role.Button,
+                            ) { openArtists(names) },
+                        )
                     }
                     Text(
                         android.text.format.DateUtils.getRelativeTimeSpanString(r.playedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString(),
@@ -800,7 +831,7 @@ private fun AlbumWall(nav: NavController) {
     val albums by app.library.albums.collectAsStateWithLifecycle()
     val songs by app.library.songs.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val plays = remember(songs) { songs.groupBy { it.albumId }.mapValues { (_, s) -> s.sumOf { it.playCount } } }
+    val plays = rememberOffMain(songs) { all -> all.groupBy { it.albumId }.mapValues { (_, s) -> s.sumOf { it.playCount } } }
     val list = remember(albums, tab, plays) {
         when (tab) {
             1 -> albums.sortedByDescending { plays[it.id] ?: 0 }
@@ -810,7 +841,7 @@ private fun AlbumWall(nav: NavController) {
     }
     val unknownArtist = stringResource(R.string.unknown_artist)
     LazyRow(contentPadding = PaddingValues(horizontal = Space.screen), horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
-        items(listOf(R.string.wall_recent, R.string.shortcut_most_played, R.string.wall_az).withIndex().toList()) { (i, label) ->
+        items(listOf(R.string.wall_recent, R.string.shortcut_most_played, R.string.wall_az).withIndex().toList(), key = { it.index }) { (i, label) ->
             com.rostomusic.app.core.design.Pill(stringResource(label), tab == i, { tab = i })
         }
     }
@@ -818,7 +849,7 @@ private fun AlbumWall(nav: NavController) {
     StyledItems(
         list.map { a ->
             HomeItem("w${a.id}", a.title.ifEmpty { stringResource(R.string.unknown_album) }, a.artist.ifEmpty { unknownArtist }, a.id, a.title, {
-                nav.navigate(Routes.collection(CollectionType.ALBUM, a.id.toString()))
+                nav.go(Routes.collection(CollectionType.ALBUM, a.id.toString()))
             })
         },
         SectionStyle.STAGGERED,

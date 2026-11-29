@@ -1,17 +1,32 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.rostomusic.app.ui.player
 
+import com.rostomusic.app.ui.go
+import com.rostomusic.app.core.design.MotionVideoView
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import kotlin.math.roundToInt
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.rostomusic.app.data.repo.CollectionType
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.MaterialTheme
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -23,11 +38,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.ui.unit.lerp
-import androidx.compose.ui.util.lerp as floatLerp
-import kotlin.math.absoluteValue
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -43,26 +53,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.animation.core.snap
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,29 +73,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import com.rostomusic.app.core.design.DolbyBadge
 import com.rostomusic.app.core.design.ToneScope
-import com.rostomusic.app.core.design.rememberCoverTone
+import com.rostomusic.app.core.design.rememberPlayerScheme
+import com.rostomusic.app.core.design.prepareCoverScheme
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection as UiLayoutDirection
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,8 +99,6 @@ import com.rostomusic.app.core.design.AccentScope
 import com.rostomusic.app.core.design.Badge
 import com.rostomusic.app.core.design.CoverArt
 import com.rostomusic.app.core.design.IconBtn
-import com.rostomusic.app.core.design.morphCorner
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.rostomusic.app.core.design.LocalReduceMotion
 import com.rostomusic.app.core.design.Pill
 import com.rostomusic.app.core.design.Radius
@@ -144,7 +130,7 @@ import com.rostomusic.app.ui.lyrics.LyricsPane
 import com.rostomusic.app.ui.lyrics.LyricsViewModel
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(nav: NavController, sharedScope: SharedTransitionScope, visibilityScope: AnimatedVisibilityScope) {
     val app = LocalApp.current
@@ -152,23 +138,24 @@ fun PlayerScreen(nav: NavController, sharedScope: SharedTransitionScope, visibil
     val vm: PlayerViewModel = hiltViewModel()
     val lyricsVm: LyricsViewModel = hiltViewModel()
     val state by app.playerState.collectAsStateWithLifecycle()
-    val panel by app.playerPanel.collectAsState()
+    val panel by app.playerPanel.collectAsStateWithLifecycle()
     val coverAccent by vm.accent.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     val wave by vm.wave.collectAsStateWithLifecycle()
     val lyrics by lyricsVm.loaded.collectAsStateWithLifecycle()
     val fetching by lyricsVm.fetching.collectAsStateWithLifecycle()
-    val sleep by app.sleepTimer.state.collectAsState()
+    val translation by lyricsVm.translation.collectAsStateWithLifecycle()
+    val sleep by app.sleepTimer.state.collectAsStateWithLifecycle()
     val song = state.song ?: return
-    val position by rememberPosition(app.player, song.id)
+    // The position is read only where it is shown (PlayerProgress, lyrics, bookmarks): it changes 5 times a second.
     val context = LocalContext.current
     val haptic = rememberHaptic()
 
-    var showSleep by rememberSaveable { mutableStateOf(false) }
-    var showSpeed by rememberSaveable { mutableStateOf(false) }
-    var showBookmarks by rememberSaveable { mutableStateOf(false) }
-    var showMore by rememberSaveable { mutableStateOf(false) }
-    var showOutput by rememberSaveable { mutableStateOf(false) }
+    var showSleep by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    var showOutput by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { lyricsVm.events.collect { app.message(it) } }
     // Reload when coming back from the editor.
@@ -176,18 +163,31 @@ fun PlayerScreen(nav: NavController, sharedScope: SharedTransitionScope, visibil
     BackHandler(panel != PlayerPanel.NONE) { app.playerPanel.value = PlayerPanel.NONE }
 
     val hasLyrics = lyrics?.lyrics?.isEmpty == false
+    val reduceMotion = LocalReduceMotion.current
 
-    val backdrop = settings.playerVisual != PlayerVisual.VINYL
-    var infoTop by remember { mutableFloatStateOf(0f) }
-    val baseSeed = coverAccent ?: MaterialTheme.colorScheme.primary
-    val tone = rememberCoverTone(if (backdrop) song.artUri else null, baseSeed)
-    val playerSeed = if (backdrop) (coverAccent ?: tone) else MaterialTheme.colorScheme.primary
-    ToneScope(playerSeed) {
-      val pageBg = MaterialTheme.colorScheme.background
-      SideEffect { app.playerTone.value = pageBg }
+    val coverMode = settings.playerVisual != PlayerVisual.VINYL
+    // The queue keeps the app's own colours (as the library): taken before the cover tints anything.
+    val appColors = Rosto.colors
+    val appScheme = MaterialTheme.colorScheme
+    AccentScope(coverAccent) {
+      // The page takes the cover's colour; the cover itself is shown whole, as a square.
+      // The colour follows the picture the carousel settled on, before that song has started.
+      var settled by remember { mutableStateOf<Int?>(null) }
+      LaunchedEffect(state.index) { settled = null }
+      val shown = settled?.let { state.queue.getOrNull(it) } ?: song
+      val pageScheme = rememberPlayerScheme(if (coverMode) shown.artUri else null, Rosto.colors.background)
+      // The previous and next covers get their scheme ahead of time, so a swipe fades at once.
+      val dark = Rosto.colors.isDark
+      LaunchedEffect(state.index, state.queue, coverMode, dark) {
+          if (coverMode) for (i in listOf(state.index + 1, state.index - 1)) state.queue.getOrNull(i)?.artUri?.let { prepareCoverScheme(context, it, dark) }
+      }
+      // The status bar icons follow the colour under them (see App).
+      SideEffect { app.playerTone.value = pageScheme.primaryContainer }
       DisposableEffect(Unit) { onDispose { app.playerTone.value = null } }
-      run {
+      ToneScope(pageScheme) {
         val c = Rosto.colors
+        // The cover's Material scheme: the player's roles follow PixelPlayer's mapping (see each control).
+        val scheme = com.rostomusic.app.core.design.LocalToneScheme.current ?: MaterialTheme.colorScheme
         Box(Modifier.fillMaxSize().background(c.background)) {
             Column(
                 Modifier
@@ -205,361 +205,163 @@ fun PlayerScreen(nav: NavController, sharedScope: SharedTransitionScope, visibil
                         ) { _, dy -> total += dy }
                     }
             ) {
-                Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.x1), verticalAlignment = Alignment.CenterVertically) {
-                    IconBtn(R.drawable.ic_chevron_down, stringResource(R.string.cd_collapse_player), { app.collapsePlayer() })
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(R.string.now_playing), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                        Text(
-                            song.album.ifEmpty { stringResource(R.string.unknown_album) }, style = Rosto.type.label,
-                            color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IconBtn(R.drawable.ic_ellipsis_vertical, stringResource(R.string.more_options), { showMore = true })
+                Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.x3), verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(R.drawable.ic_chevron_down, stringResource(R.string.cd_collapse_player), { app.collapsePlayer() }, tint = c.textPrimary)
+                    Spacer(Modifier.weight(1f))
+                    IconBtn(R.drawable.ic_ellipsis_vertical, stringResource(R.string.more_options), { showMore = true }, tint = c.textPrimary)
                 }
 
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val isWidePlayer = maxWidth >= 600.dp
-                    val controlsSection: @Composable (Modifier) -> Unit = { colMod ->
-                        Column(colMod.onGloballyPositioned { infoTop = it.positionInRoot().y }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = song.title,
-                                    style = MaterialTheme.typography.headlineMediumEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                        .drawWithContent {
-                                            drawContent()
-                                            drawRect(
-                                                brush = Brush.horizontalGradient(
-                                                    0f to Color.Transparent,
-                                                    0.08f to Color.Black,
-                                                    0.92f to Color.Black,
-                                                    1f to Color.Transparent,
-                                                ),
-                                                blendMode = BlendMode.DstIn,
-                                            )
-                                        }
-                                        .basicMarquee(
-                                            iterations = if (LocalReduceMotion.current) 0 else 1,
-                                            initialDelayMillis = 1500,
-                                        ),
-                                )
-                                if (com.rostomusic.app.core.design.LocalSongQuality.current[song.id]?.explicit == true) {
-                                    Spacer(Modifier.width(Space.x2))
-                                    com.rostomusic.app.core.design.ExplicitBadge()
-                                }
-                            }
-                            Text(
-                                song.artist.ifEmpty { stringResource(R.string.unknown_artist) }, style = Rosto.type.body,
-                                color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconBtn(
-                            if (song.favorite) R.drawable.ic_heart_filled else R.drawable.ic_heart,
-                            stringResource(if (song.favorite) R.string.remove_favorite else R.string.add_favorite),
-                            { haptic(); app.toggleFavorite(song) },
-                            tint = c.textPrimary,
+                // Phone held sideways: the picture on the left, the controls beside it (scrolling if the screen is too low).
+                val config = androidx.compose.ui.platform.LocalConfiguration.current
+                val sideways = config.screenWidthDp > config.screenHeightDp && config.screenHeightDp < 600
+                val visual: @Composable (Modifier) -> Unit = { m ->
+                    if (coverMode) {
+                        CoverCarousel(
+                            state = state,
+                            onSettle = { settled = it },
+                            onDoubleTap = { haptic(); app.toggleFavorite(song) },
+                            sharedScope = sharedScope,
+                            visibilityScope = visibilityScope,
+                            modifier = m,
                         )
-                    }
-                    Spacer(Modifier.height(Space.x2))
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.x2), verticalAlignment = Alignment.CenterVertically) {
-                        // Two chips at most; bitrate, Hi-Res, EP and genre are on the Infos page.
-                        Badge(song.format)
-                        ReleaseInfo.dolbyLabel(details?.codecMime)?.let { DolbyBadge(it, small = true) }
-                    }
-                    Spacer(Modifier.height(Space.x3))
-
-                    // Photo 1 : barre de progression ondulée encadrée par les deux compteurs sur la même ligne
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.x2),
-                        ) {
-                            Text(
-                                text = formatDuration(position),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (settings.progressStyle == ProgressStyle.WAVE) {
-                                    WaveSeekBar(wave, position, state.duration, { app.player.seekTo(it) })
-                                } else {
-                                    LineSeekBar(position, state.duration, { app.player.seekTo(it) }, playing = state.isPlaying)
-                                }
-                            }
-                            val timeLabel = stringResource(R.string.cd_toggle_time)
-                            Text(
-                                text = if (settings.showRemaining) "-" + formatDuration((state.duration - position).coerceAtLeast(0)) else formatDuration(state.duration),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .clickable(role = Role.Button) { app.update { setShowRemaining(!settings.showRemaining) } }
-                                    .semantics { contentDescription = timeLabel },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(Space.x4))
-
-                    // Photo 1 : 3 gros boutons squircle (précédent tonal, play/pause filled haute emphase, suivant tonal)
-                    Transport(state, onHaptic = haptic)
-                    Spacer(Modifier.height(Space.x3))
-
-                    Spacer(Modifier.height(Space.x4))
-
-                    // Rangée du bas : Sortie audio | Shuffle/Repeat fusionnés (tap = activer, doubleTap = basculer mode) | File d'attente
-                    var isShuffleMode by rememberSaveable { mutableStateOf(true) }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Space.x2),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val outputLabel = stringResource(R.string.audio_output)
-                        val outputPress = remember { MutableInteractionSource() }
-                        val outputCorner = morphCorner(outputPress, rest = 24.dp, pressed = 12.dp)
-                        Surface(
-                            onClick = { showOutput = true },
-                            interactionSource = outputPress,
-                            shape = RoundedCornerShape(outputCorner),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .semantics { role = Role.Button; contentDescription = outputLabel },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = Space.x3),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Space.x2),
-                            ) {
-                                RIcon(R.drawable.ic_speaker, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
-                                Text(outputLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-
-                        val repeatIcon = if (state.repeat == QueueOps.Repeat.ONE) R.drawable.ic_repeat_1 else R.drawable.ic_repeat
-                        val repeatDesc = stringResource(
-                            when (state.repeat) {
-                                QueueOps.Repeat.OFF -> R.string.cd_repeat_off
-                                QueueOps.Repeat.ALL -> R.string.cd_repeat_all
-                                QueueOps.Repeat.ONE -> R.string.cd_repeat_one
-                            }
-                        )
-                        val shuffleDesc = stringResource(if (state.shuffle) R.string.cd_shuffle_on else R.string.cd_shuffle_off)
-                        val modeActive = if (isShuffleMode) state.shuffle else state.repeat != QueueOps.Repeat.OFF
-                        val modeIcon = if (isShuffleMode) R.drawable.ic_shuffle else repeatIcon
-                        val modeDesc = if (isShuffleMode) shuffleDesc else repeatDesc
-
-                        val modeCorner by animateDpAsState(
-                            targetValue = if (modeActive) 16.dp else 24.dp,
-                            animationSpec = if (LocalReduceMotion.current) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
-                            label = "modeCorner",
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(modeCorner),
-                            color = if (modeActive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(modeCorner))
-                                .pointerInput(isShuffleMode) {
-                                    detectTapGestures(
-                                        onTap = {
-                                            haptic()
-                                            if (isShuffleMode) app.player.toggleShuffle() else app.player.cycleRepeat()
-                                        },
-                                        onDoubleTap = {
-                                            haptic()
-                                            isShuffleMode = !isShuffleMode
-                                        },
-                                    )
-                                }
-                                .semantics {
-                                    role = Role.Button
-                                    contentDescription = modeDesc
-                                    stateDescription = if (isShuffleMode) "Mode Aléatoire" else "Mode Répéter"
-                                },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                RIcon(
-                                    modeIcon,
-                                    null,
-                                    tint = if (modeActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    size = 20.dp,
-                                )
-                            }
-                        }
-
-                        val queueLabel = stringResource(R.string.queue)
-                        val queuePress = remember { MutableInteractionSource() }
-                        val queueCorner = morphCorner(queuePress, rest = 24.dp, pressed = 12.dp)
-                        Surface(
-                            onClick = { app.playerPanel.value = PlayerPanel.QUEUE },
-                            interactionSource = queuePress,
-                            shape = RoundedCornerShape(queueCorner),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .semantics { role = Role.Button; contentDescription = queueLabel },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = Space.x3),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Space.x2),
-                            ) {
-                                RIcon(R.drawable.ic_list_music, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
-                                Text(queueLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                        }
-                    }
-                    if (isWidePlayer) {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = Space.x6),
-                            horizontalArrangement = Arrangement.spacedBy(Space.x6),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PlayerVisualArea(
-                                song = song,
-                                queue = state.queue,
-                                queueIndex = state.index,
-                                playing = state.isPlaying,
-                                visual = settings.playerVisual,
-                                sharedScope = sharedScope,
-                                visibilityScope = visibilityScope,
-                                backdrop = backdrop,
-                                onNext = { app.player.next() },
-                                onPrevious = { app.player.previous() },
-                                onDoubleTap = { haptic(); app.toggleFavorite(song) },
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                            controlsSection(Modifier.weight(1f))
-                        }
                     } else {
-                        Column(Modifier.fillMaxSize()) {
-                            PlayerVisualArea(
-                                song = song,
-                                queue = state.queue,
-                                queueIndex = state.index,
-                                playing = state.isPlaying,
-                                visual = settings.playerVisual,
-                                sharedScope = sharedScope,
-                                visibilityScope = visibilityScope,
-                                backdrop = backdrop,
-                                onNext = { app.player.next() },
-                                onPrevious = { app.player.previous() },
-                                onDoubleTap = { haptic(); app.toggleFavorite(song) },
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                            )
-                            controlsSection(Modifier.padding(horizontal = Space.x6))
-                        }
+                        PlayerVisualArea(
+                            song = song,
+                            playing = state.isPlaying,
+                            visual = settings.playerVisual,
+                            sharedScope = sharedScope,
+                            visibilityScope = visibilityScope,
+                            backdrop = false,
+                            onNext = { app.player.next() },
+                            onPrevious = { app.player.previous() },
+                            onDoubleTap = { haptic(); app.toggleFavorite(song) },
+                            modifier = m,
+                        )
                     }
                 }
-                Spacer(Modifier.height(Space.x6))
-            }
-
-            val reduce = LocalReduceMotion.current
-            AnimatedVisibility(
-                visible = panel != PlayerPanel.NONE,
-                enter = slideInVertically(if (reduce) snap() else MaterialTheme.motionScheme.defaultSpatialSpec()) { it } +
-                    fadeIn(if (reduce) snap() else MaterialTheme.motionScheme.fastEffectsSpec()),
-                exit = slideOutVertically(if (reduce) snap() else MaterialTheme.motionScheme.fastSpatialSpec()) { it } +
-                    fadeOut(if (reduce) snap() else MaterialTheme.motionScheme.fastEffectsSpec()),
-            ) {
-                Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding()) {
-                    if (panel == PlayerPanel.LYRICS) {
-                        // Photo 2 : poignée de glissement + pochette miniature + titre/artiste + bouton options
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = Space.x2, bottom = Space.x1)
-                                .clickable(role = Role.Button) { app.playerPanel.value = PlayerPanel.NONE },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(36.dp)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Space.screen, vertical = Space.x2),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.x3),
-                        ) {
-                            val closeLyricsDesc = stringResource(R.string.close)
-                            CoverArt(
-                                song = song,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(Radius.small))
-                                    .clickable(role = Role.Button) { app.playerPanel.value = PlayerPanel.NONE }
-                                    .semantics { contentDescription = closeLyricsDesc },
-                                radius = Radius.small,
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = song.title,
-                                        style = MaterialTheme.typography.titleMediumEmphasized,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    if (com.rostomusic.app.core.design.LocalSongQuality.current[song.id]?.explicit == true) {
-                                        Spacer(Modifier.width(6.dp))
-                                        com.rostomusic.app.core.design.ExplicitBadge()
+                val controls: @Composable () -> Unit = {
+                    Column(Modifier.padding(horizontal = Space.x6)) {
+                        Spacer(Modifier.height(Space.x6))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Title and artists cross-fade and slide with the song change, in step with
+                            // the colour fade; the marquee runs once per song, not per recomposition.
+                            AnimatedContent(
+                                targetState = shown.id,
+                                transitionSpec = {
+                                    (fadeIn(if (reduceMotion) tween(150) else MaterialTheme.motionScheme.defaultEffectsSpec()) + slideInVertically(if (reduceMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 8 }) togetherWith
+                                        (fadeOut(if (reduceMotion) tween(100) else MaterialTheme.motionScheme.defaultEffectsSpec()) + slideOutVertically(if (reduceMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec()) { -it / 8 })
+                                },
+                                label = "songTitle",
+                                modifier = Modifier.weight(1f),
+                            ) { id ->
+                                val s = state.queue.firstOrNull { it.id == id } ?: song
+                                Column {
+                                    // Title and artists follow the picture on screen, with the colour, before the song starts.
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            s.title, style = Rosto.type.headline, color = c.textPrimary, maxLines = 1,
+                                            modifier = Modifier.weight(1f, fill = false).basicMarquee(iterations = if (reduceMotion) 0 else 1),
+                                        )
+                                        if (com.rostomusic.app.core.design.LocalSongQuality.current[s.id]?.explicit == true) {
+                                            Spacer(Modifier.width(Space.x2))
+                                            com.rostomusic.app.core.design.ExplicitBadge()
+                                        }
+                                    }
+                                    // Each artist name opens that artist's page (names split as in the Artists section).
+                                    val artists = remember(s.artist) { com.rostomusic.app.domain.ArtistNames.split(s.artist) }
+                                    if (artists.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.unknown_artist), style = Rosto.type.body,
+                                            color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        )
+                                    } else {
+                                        // One artist opens its page; several open "Choisir un artiste".
+                                        val openArtists = com.rostomusic.app.core.design.LocalOpenArtists.current
+                                        Text(
+                                            artists.joinToString(", "), style = Rosto.type.body, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.clickable(onClickLabel = stringResource(R.string.cd_open_artist), role = Role.Button) { openArtists(artists) },
+                                        )
                                     }
                                 }
-                                Text(
-                                    text = song.artist.ifEmpty { stringResource(R.string.unknown_artist) },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
+                            // Lyrics in the heart's old place; favourites move to the ⋮ sheet and the cover's double-tap.
                             IconBtn(
-                                icon = R.drawable.ic_ellipsis,
-                                contentDescription = stringResource(R.string.more_options),
-                                onClick = { showMore = true },
-                                container = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                size = 40.dp,
+                                R.drawable.ic_lyrics, stringResource(R.string.cd_open_lyrics),
+                                { app.playerPanel.value = PlayerPanel.LYRICS },
+                                tint = c.textPrimary,
                             )
                         }
-                    } else {
-                        Row(Modifier.fillMaxWidth().height(56.dp).padding(start = Space.x1, end = Space.x4), verticalAlignment = Alignment.CenterVertically) {
-                            IconBtn(R.drawable.ic_chevron_down, stringResource(R.string.close), { app.playerPanel.value = PlayerPanel.NONE })
-                            Spacer(Modifier.weight(1f))
-                            Pill(stringResource(R.string.lyrics), panel == PlayerPanel.LYRICS, { app.playerPanel.value = PlayerPanel.LYRICS })
-                            Spacer(Modifier.width(Space.x2))
-                            Pill(stringResource(R.string.queue), panel == PlayerPanel.QUEUE, { app.playerPanel.value = PlayerPanel.QUEUE })
+                        Spacer(Modifier.height(Space.x4))
+
+                        PlayerProgress(song, state, wave, scheme, details) { app.collapsePlayer(); nav.go(Routes.info(song.id)) }
+                        Spacer(Modifier.height(Space.x5))
+                        Transport(state, scheme, onHaptic = haptic)
+                        Spacer(Modifier.height(Space.x5))
+                        VolumeSlider(scheme)
+                        Spacer(Modifier.height(Space.x5))
+                        // Lyrics also open with a swipe up. Shuffle/repeat and queue/output: two connected groups in the cover's colours.
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            ModeGroup(state, scheme)
+                            QueueOutputGroup(
+                                scheme = scheme,
+                                onQueue = { app.playerPanel.value = PlayerPanel.QUEUE },
+                                onOutput = { showOutput = true },
+                            )
                         }
                     }
+                }
+                if (sideways) {
+                    Row(Modifier.weight(1f).fillMaxWidth().padding(bottom = Space.x4), verticalAlignment = Alignment.CenterVertically) {
+                        visual(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).padding(start = Space.x6))
+                        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) { controls() }
+                    }
+                } else {
+                    visual(Modifier.weight(1f).fillMaxWidth().then(if (coverMode) Modifier.padding(horizontal = Space.x6) else Modifier))
+                    controls()
+                    Spacer(Modifier.height(Space.x6))
+                }
+            }
+
+            AnimatedVisibility(
+                visible = panel != PlayerPanel.NONE,
+                enter = if (reduceMotion) fadeIn(tween(150)) else slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = if (reduceMotion) fadeOut(tween(100)) else slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            ) {
+                // The lyrics page draws under the system bars (its backdrop fills the screen) and pads itself.
+                // The queue takes the app's own background up to the status bar: no band in the cover's colour.
+                Column(Modifier.fillMaxSize().background(if (panel == PlayerPanel.QUEUE) appColors.background else c.background).then(if (panel == PlayerPanel.QUEUE) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)) {
+                    val closePanel: @Composable () -> Unit = {
+                        IconBtn(R.drawable.ic_chevron_down, stringResource(R.string.close), { app.playerPanel.value = PlayerPanel.NONE })
+                    }
                     when (panel) {
-                        PlayerPanel.QUEUE -> QueuePanel(state)
-                        else -> LyricsPane(
+                        PlayerPanel.QUEUE -> androidx.compose.runtime.CompositionLocalProvider(
+                            com.rostomusic.app.core.design.LocalRostoColors provides appColors,
+                            com.rostomusic.app.core.design.LocalToneScheme provides null,
+                        ) {
+                            MaterialTheme(colorScheme = appScheme, motionScheme = MaterialTheme.motionScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+                                Column(Modifier.fillMaxSize().background(appColors.background)) {
+                                    QueuePanel(state) { app.playerPanel.value = PlayerPanel.NONE }
+                                }
+                            }
+                        }
+                        // Lyrics: their own full page (header, translated lines, progress and play/pause).
+                        else -> com.rostomusic.app.ui.lyrics.LyricsPage(
+                            song = song,
                             loaded = lyrics,
-                            positionMs = position,
+                            durationMs = state.duration,
+                            isPlaying = state.isPlaying,
                             fetching = fetching,
+                            translation = translation,
+                            onClose = { app.playerPanel.value = PlayerPanel.NONE },
                             onSeek = { app.player.seekTo(it) },
+                            onToggle = { app.player.toggle() },
                             onEdit = {
                                 app.collapsePlayer()
-                                nav.navigate(Routes.lyricsEditor(song.id))
+                                nav.go(Routes.lyricsEditor(song.id))
                             },
                             onFetch = { lyricsVm.fetchOnline() },
                             onOffset = { lyricsVm.nudgeOffset(it) },
+                            onTranslate = { lyricsVm.toggleTranslation() },
                         )
                     }
                 }
@@ -571,18 +373,23 @@ fun PlayerScreen(nav: NavController, sharedScope: SharedTransitionScope, visibil
     if (showOutput) OutputSheet(song) { showOutput = false }
     if (showSleep) SleepTimerSheet { showSleep = false }
     if (showSpeed) SpeedSheet { showSpeed = false }
-    if (showBookmarks) BookmarksSheet(vm, position) { showBookmarks = false }
+    if (showBookmarks) BookmarksSheet(vm, song.id, state.isPlaying) { showBookmarks = false }
     if (showMore) {
         RostoSheet({ showMore = false }) {
             SheetTitle(song.title, song.artist.ifEmpty { stringResource(R.string.unknown_artist) })
             Column(Modifier.navigationBarsPadding().padding(bottom = Space.x3)) {
+                SheetItem(
+                    if (song.favorite) R.drawable.ic_heart_filled else R.drawable.ic_heart,
+                    stringResource(if (song.favorite) R.string.remove_favorite else R.string.add_favorite),
+                    { showMore = false; haptic(); app.toggleFavorite(song) },
+                )
                 SheetItem(
                     R.drawable.ic_timer, stringResource(R.string.sleep_timer), { showMore = false; showSleep = true },
                     trailing = sleepStatus(sleep),
                 )
                 SheetItem(
                     R.drawable.ic_sliders_horizontal, stringResource(R.string.equalizer),
-                    { showMore = false; app.collapsePlayer(); nav.navigate(Routes.EQUALIZER) },
+                    { showMore = false; app.collapsePlayer(); nav.go(Routes.EQUALIZER) },
                     trailing = stringResource(if (settings.eqEnabled) R.string.on else R.string.off),
                 )
                 SheetItem(
@@ -610,12 +417,10 @@ fun PlayerScreen(nav: NavController, sharedScope: SharedTransitionScope, visibil
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun PlayerVisualArea(
     song: Song,
-    queue: List<Song>,
-    queueIndex: Int,
     playing: Boolean,
     visual: PlayerVisual,
     sharedScope: SharedTransitionScope,
@@ -626,167 +431,239 @@ private fun PlayerVisualArea(
     onDoubleTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pages = queue.ifEmpty { listOf(song) }
-    val safeIndex = queueIndex.coerceIn(0, pages.lastIndex)
-    val pagerState = rememberPagerState(initialPage = safeIndex) { pages.size }
-    val reduceMotion = LocalReduceMotion.current
-    val spatialSpec = if (reduceMotion) snap<Float>() else MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-
-    LaunchedEffect(safeIndex, pages.size) {
-        if (pagerState.currentPage != safeIndex && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(
-                page = safeIndex,
-                animationSpec = spatialSpec,
-            )
-        }
-    }
-
-    LaunchedEffect(pagerState.settledPage) {
-        val settled = pagerState.settledPage
-        if (settled == safeIndex + 1) onNext()
-        else if (settled == safeIndex - 1) onPrevious()
-    }
-
+    val c = Rosto.colors
+    val scope = rememberCoroutineScope()
+    val drag = remember { Animatable(0f) }
+    val settle = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val reduce = LocalReduceMotion.current
     Box(
-        modifier = modifier
-            .padding(vertical = Space.x4)
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTap() }) },
+        modifier
+            .padding(horizontal = Space.x8, vertical = Space.x4)
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTap() }) }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        val v = drag.value
+                        scope.launch { if (reduce) drag.snapTo(0f) else drag.animateTo(0f, settle) }
+                        if (v < -size.width * 0.22f) onNext() else if (v > size.width * 0.22f) onPrevious()
+                    },
+                    onDragCancel = { scope.launch { if (reduce) drag.snapTo(0f) else drag.animateTo(0f, settle) } },
+                ) { change, dx ->
+                    change.consume()
+                    scope.launch { drag.snapTo(drag.value + dx) }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(horizontal = 24.dp),
-            pageSpacing = 8.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) { page ->
-            val pageSong = pages[page]
-            // pageOffset > 0 : la carte est à droite du centre ; pageOffset < 0 : la carte est à gauche du centre
-            val pageOffset = ((page - pagerState.currentPage) - pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
-            val absOffset = pageOffset.absoluteValue
-            // M3 Hero Carousel Masking : la largeur visible se comprime jusqu'à 22 % sur les bords sans écraser l'image
-            val maskFraction = floatLerp(1f, 0.22f, absOffset)
-            val corner = lerp(24.dp, 28.dp, absOffset)
-            val shared = if (page == safeIndex) {
-                with(sharedScope) {
-                    Modifier.sharedElement(rememberSharedContentState("cover"), visibilityScope)
-                }
+        val shared = with(sharedScope) {
+            Modifier.sharedElement(rememberSharedContentState("cover"), visibilityScope)
+        }
+        Box(
+            Modifier
+                .aspectRatio(1f)
+                .graphicsLayer {
+                    translationX = drag.value
+                    alpha = 1f - (kotlin.math.abs(drag.value) / size.width).coerceIn(0f, 0.6f)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (backdrop) {
+                // The cover is the page's backdrop: this area only takes the swipes and double taps.
+                Spacer(Modifier.fillMaxSize())
+            } else if (visual == PlayerVisual.VINYL) {
+                Vinyl(song, song.album.ifEmpty { song.title }, playing, shared.fillMaxSize())
+                Tonearm(playing, Modifier.fillMaxSize())
             } else {
-                Modifier
-            }
-            val heroMaskShape = remember(pageOffset, maskFraction, corner) {
-                object : Shape {
-                    override fun createOutline(
-                        size: androidx.compose.ui.geometry.Size,
-                        layoutDirection: UiLayoutDirection,
-                        density: Density,
-                    ): Outline {
-                        val r = with(density) { corner.toPx() }
-                        val w = size.width * maskFraction
-                        // Si la carte est à gauche (pageOffset < 0), son masque reste collé au bord droit (vers le centre)
-                        // Si la carte est à droite (pageOffset > 0), son masque reste collé au bord gauche (vers le centre)
-                        val left = if (pageOffset < 0f) size.width - w else 0f
-                        val right = left + w
-                        return Outline.Rounded(
-                            RoundRect(
-                                rect = Rect(left, 0f, right, size.height),
-                                cornerRadius = CornerRadius(r, r),
-                            )
-                        )
-                    }
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .graphicsLayer {
-                        shape = heroMaskShape
-                        clip = true
-                    }
-                    .then(shared),
-                contentAlignment = Alignment.Center,
-            ) {
-                val parallaxMod = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        // Parallaxe interne : l'image garde son ratio 1:1 et glisse doucement sous la fenêtre masquée
-                        translationX = pageOffset * 42.dp.toPx()
-                    }
-                if (visual == PlayerVisual.VINYL && page == safeIndex) {
-                    Vinyl(pageSong, pageSong.album.ifEmpty { pageSong.title }, playing, Modifier.fillMaxSize())
-                    Tonearm(playing, Modifier.fillMaxSize())
-                } else {
-                    CoverArt(pageSong, parallaxMod, radius = 0.dp)
-                }
+                CoverArt(song, shared.fillMaxSize())
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * Previous, play/pause, next: three buttons of one height (72 dp) side by side, 8 dp apart.
+ * Colours as in PixelPlayer: previous and next in primary, play/pause in tertiary fixed dim.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Transport(state: PlayerState, onHaptic: () -> Unit) {
+private fun Transport(state: PlayerState, scheme: androidx.compose.material3.ColorScheme, onHaptic: () -> Unit) {
     val app = LocalApp.current
-    val prevDesc = stringResource(R.string.cd_previous)
-    val playDesc = stringResource(if (state.isPlaying) R.string.cd_pause else R.string.cd_play)
-    val nextDesc = stringResource(R.string.cd_next)
+    val skip = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary)
+    val side = androidx.compose.material3.IconButtonDefaults.shapes(RoundedCornerShape(28.dp), RoundedCornerShape(16.dp))
+    Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
+        val prev = stringResource(R.string.cd_previous)
+        androidx.compose.material3.FilledIconButton(
+            onClick = { app.player.previous() }, shapes = side, colors = skip,
+            modifier = Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = prev },
+        ) { RIcon(R.drawable.ic_skip_back_filled, null, tint = scheme.onPrimary, size = 32.dp) }
+        val playLabel = stringResource(if (state.isPlaying) R.string.cd_pause else R.string.cd_play)
+        androidx.compose.material3.FilledIconButton(
+            onClick = { onHaptic(); app.player.toggle() },
+            shapes = androidx.compose.material3.IconButtonDefaults.shapes(CircleShape, RoundedCornerShape(16.dp)),
+            colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = scheme.tertiaryFixedDim, contentColor = scheme.onTertiaryFixed),
+            modifier = Modifier.weight(1.6f).fillMaxHeight().semantics { contentDescription = playLabel },
+        ) { RIcon(if (state.isPlaying) R.drawable.ic_pause_filled else R.drawable.ic_play_filled, null, tint = scheme.onTertiaryFixed, size = 36.dp) }
+        val next = stringResource(R.string.cd_next)
+        androidx.compose.material3.FilledIconButton(
+            onClick = { app.player.next() }, shapes = side, colors = skip,
+            modifier = Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = next },
+        ) { RIcon(R.drawable.ic_skip_forward_filled, null, tint = scheme.onPrimary, size = 32.dp) }
+    }
+}
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.x2),
-        ) {
-            Surface(
-                onClick = { onHaptic(); app.player.previous() },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(68.dp)
-                    .semantics { role = Role.Button; contentDescription = prevDesc },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    RIcon(R.drawable.ic_skip_back_filled, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, size = 26.dp)
+
+/** Shuffle and repeat: a connected group of toggles; a toggle that is on takes the page's primary colour. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ModeGroup(state: PlayerState, scheme: androidx.compose.material3.ColorScheme) {
+    val app = LocalApp.current
+    val d = androidx.compose.material3.ButtonGroupDefaults
+    Row(horizontalArrangement = Arrangement.spacedBy(d.ConnectedSpaceBetween)) {
+        GroupToggle(
+            R.drawable.ic_shuffle,
+            stringResource(if (state.shuffle) R.string.cd_shuffle_on else R.string.cd_shuffle_off),
+            state.shuffle, leading = true, onClick = { app.player.toggleShuffle() }, scheme = scheme,
+        )
+        GroupToggle(
+            if (state.repeat == QueueOps.Repeat.ONE) R.drawable.ic_repeat_1 else R.drawable.ic_repeat,
+            stringResource(
+                when (state.repeat) {
+                    QueueOps.Repeat.OFF -> R.string.cd_repeat_off
+                    QueueOps.Repeat.ALL -> R.string.cd_repeat_all
+                    QueueOps.Repeat.ONE -> R.string.cd_repeat_one
                 }
-            }
+            ),
+            state.repeat != QueueOps.Repeat.OFF, leading = false, onClick = { app.player.cycleRepeat() }, scheme = scheme,
+        )
+    }
+}
 
-            // 1 seul bouton haute emphase (Filled) par écran avec Shape Morphing Square <-> Circle/Pill
-            val playCorner by animateDpAsState(
-                targetValue = if (state.isPlaying) 20.dp else 34.dp,
-                animationSpec = if (LocalReduceMotion.current) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
-                label = "playShapeMorph",
-            )
-            Surface(
-                onClick = { onHaptic(); app.player.toggle() },
-                shape = RoundedCornerShape(playCorner),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .weight(1.4f)
-                    .height(68.dp)
-                    .semantics { role = Role.Button; contentDescription = playDesc },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    RIcon(
-                        if (state.isPlaying) R.drawable.ic_pause_filled else R.drawable.ic_play_filled,
-                        null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        size = 30.dp,
-                    )
-                }
-            }
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+/**
+ * One button of the bottom groups: surface container lowest (white in the light theme, the darkest
+ * surface in the dark one), never the cover's colour; a toggle that is on takes primary.
+ */
+private fun GroupToggle(icon: Int, label: String, on: Boolean, leading: Boolean, onClick: () -> Unit, scheme: androidx.compose.material3.ColorScheme) {
+    val d = androidx.compose.material3.ButtonGroupDefaults
+    val shapes = if (leading) androidx.compose.material3.IconButtonDefaults.shapes(d.connectedLeadingButtonShape, d.connectedLeadingButtonPressShape)
+    else androidx.compose.material3.IconButtonDefaults.shapes(d.connectedTrailingButtonShape, d.connectedTrailingButtonPressShape)
+    // Roles from the player's cover scheme, so the group follows the page colour: off is the page ink at
+    // 12 % (like the format chip), on is filled primary (like previous / next).
+    val ink = if (on) scheme.onPrimary else scheme.onPrimaryContainer
+    androidx.compose.material3.FilledIconButton(
+        onClick = onClick, shapes = shapes,
+        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = if (on) scheme.primary else scheme.onPrimaryContainer.copy(alpha = 0.12f), contentColor = ink),
+        modifier = Modifier.size(width = 56.dp, height = 48.dp).semantics { contentDescription = label },
+    ) { RIcon(icon, null, tint = ink, size = 24.dp) }
+}
 
-            Surface(
-                onClick = { onHaptic(); app.player.next() },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(68.dp)
-                    .semantics { role = Role.Button; contentDescription = nextDesc },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    RIcon(R.drawable.ic_skip_forward_filled, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, size = 26.dp)
+/**
+ * Media volume (the phone's music stream): Material slider, extra-small size (16 dp track,
+ * 44 dp handle), with the volume icons at both ends. Follows the volume keys too.
+ */
+@Composable
+private fun VolumeSlider(scheme: androidx.compose.material3.ColorScheme) {
+    val c = Rosto.colors
+    val context = LocalContext.current
+    val audio = remember { context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
+    val max = remember { audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var level by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / max.toFloat()) }
+    DisposableEffect(Unit) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                level = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / max.toFloat()
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, receiver, android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    val label = stringResource(R.string.volume)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
+        RIcon(R.drawable.ic_volume_down, null, tint = c.textSecondary, size = 24.dp)
+        androidx.compose.material3.Slider(
+            value = level,
+            onValueChange = {
+                level = it
+                audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (it * max).roundToInt(), 0)
+            },
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = scheme.primary, activeTrackColor = scheme.primary, inactiveTrackColor = scheme.onPrimaryContainer.copy(alpha = 0.2f),
+            ),
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
+        )
+        RIcon(R.drawable.ic_volume_up, null, tint = c.textSecondary, size = 24.dp)
+    }
+}
+
+/**
+ * The cover as the Material carousel (one picture at a time, 28 dp corners, 8 dp apart): its
+ * neighbours are the previous and next songs of the queue, and a swipe that settles on one
+ * plays it. When the song changes elsewhere, the carousel follows. No buttons on the picture.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@Composable
+private fun CoverCarousel(
+    state: PlayerState,
+    onSettle: (Int) -> Unit,
+    onDoubleTap: () -> Unit,
+    sharedScope: SharedTransitionScope,
+    visibilityScope: AnimatedVisibilityScope,
+    modifier: Modifier = Modifier,
+) {
+    val app = LocalApp.current
+    val queue = state.queue
+    if (queue.isEmpty()) return
+    val index = state.index.coerceIn(0, queue.lastIndex)
+    val carousel = androidx.compose.material3.carousel.rememberCarouselState(initialItem = index) { queue.size }
+    val reduceMotion = LocalReduceMotion.current
+    // Song changed by the buttons, the notification or the queue: move the carousel to it.
+    LaunchedEffect(index, queue.size) {
+        if (carousel.currentItem != index && !carousel.isScrollInProgress) {
+            if (reduceMotion) carousel.scrollToItem(index) else carousel.animateScrollToItem(index)
+        }
+    }
+    // The user settled on another picture: play that song.
+    LaunchedEffect(carousel) {
+        snapshotFlow { carousel.isScrollInProgress to carousel.currentItem }.collect { (moving, item) ->
+            val now = app.playerState.value.index
+            if (!moving && item != now && item in queue.indices) {
+                onSettle(item)
+                if (app.playerState.value.shuffle) { if (item > now) app.player.next() else app.player.previous() }
+                else app.player.skipTo(item)
+            }
+        }
+    }
+    val current = queue[index]
+    val motion = com.rostomusic.app.ui.common.rememberAlbumMotion(current)
+    // The mini-player's cover flies here when the player opens (cover mode only; vinyl mode
+    // has its own shared element in PlayerVisualArea). The whole carousel viewport is the
+    // shared element: its bounds are the cover's bounds.
+    val sharedCover = with(sharedScope) {
+        Modifier.sharedElement(rememberSharedContentState("cover"), visibilityScope)
+    }
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val side = minOf(maxWidth, maxHeight)
+        val shape = RoundedCornerShape(28.dp)
+        Box(Modifier.size(side).clip(shape).testTag("playerCover").then(sharedCover)) {
+            androidx.compose.material3.carousel.HorizontalUncontainedCarousel(
+                state = carousel,
+                itemWidth = side,
+                modifier = Modifier.fillMaxSize(),
+                itemSpacing = Space.x2,
+                flingBehavior = androidx.compose.material3.carousel.CarouselDefaults.singleAdvanceFlingBehavior(carousel),
+            ) { i ->
+                Box(
+                    Modifier.fillMaxSize().maskClip(shape)
+                        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTap() }) },
+                ) {
+                    // The playing song's animated cover replaces its still picture (never shown first).
+                    if (i != index || motion.showStill) CoverArt(queue[i], Modifier.fillMaxSize(), radius = 0.dp)
+                    // Only here does the animation stop with the music.
+                    if (i == index) com.rostomusic.app.ui.common.MotionLayer(motion, followMusic = true)
                 }
             }
         }
@@ -814,8 +691,87 @@ private fun formatSpeed(speed: Float): String =
     (if (speed % 1f == 0f) speed.toInt().toString() else "%.2f".format(speed).trimEnd('0')) + "×"
 
 @Composable
-private fun BookmarksSheet(vm: PlayerViewModel, position: Long, onDismiss: () -> Unit) {
+private fun PlayerTag(text: String, scheme: androidx.compose.material3.ColorScheme) {
+    Text(
+        text, style = Rosto.type.caption, color = scheme.onPrimaryContainer, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(scheme.onPrimaryContainer.copy(alpha = 0.12f)).padding(horizontal = Space.x2, vertical = Space.x1),
+    )
+}
+
+/**
+ * Seek bar and times. Its own composable: it reads the position (5 updates a second) so that only this
+ * block recomposes, not the title, transport and volume around it.
+ */
+@Composable
+private fun PlayerProgress(
+    song: Song,
+    state: PlayerState,
+    wave: FloatArray,
+    scheme: androidx.compose.material3.ColorScheme,
+    details: com.rostomusic.app.data.tags.AudioDetails?,
+    onInfo: () -> Unit,
+) {
     val app = LocalApp.current
+    val settings = LocalSettings.current
+    val c = Rosto.colors
+    val position by rememberPosition(app.player, song.id, state.isPlaying)
+    // Progress in on-primary-container, its track the same ink at 20 % (PixelPlayer's roles).
+    val ink = scheme.onPrimaryContainer
+    if (settings.progressStyle == ProgressStyle.WAVE) {
+        WaveSeekBar(wave, position, state.duration, { app.player.seekTo(it) }, active = ink, track = ink.copy(alpha = 0.2f))
+    } else {
+        LineSeekBar(position, state.duration, { app.player.seekTo(it) }, playing = state.isPlaying, active = ink, track = ink.copy(alpha = 0.2f))
+    }
+    // The format tags alone, centred: one tap to the song's info page.
+    val dolby = ReleaseInfo.dolbyLabel(details?.codecMime)
+    val bitDepth = com.rostomusic.app.core.design.LocalSongQuality.current[song.id]?.bitDepth ?: 0
+    val detail = remember(details, bitDepth) {
+        com.rostomusic.app.domain.AudioQuality.playerDetail(
+            bits = details?.bitsPerSample?.takeIf { it > 0 } ?: bitDepth,
+            sampleRate = details?.sampleRate ?: 0,
+        )
+    }
+    val infoLabel = stringResource(R.string.song_info)
+    // Start-aligned under the title and artist; each tag is its own button (own ripple, 48 dp tall target).
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.x2), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Dolby: its double-D mark, "+" for Digital Plus (and Atmos, carried in it); otherwise the format.
+        TagButton(dolby ?: song.format, infoLabel, onInfo) {
+            if (dolby != null) DolbyTag(plus = dolby.endsWith("Plus") || dolby.endsWith("Atmos"), scheme) else PlayerTag(song.format, scheme)
+        }
+        if (detail.isNotEmpty()) TagButton(detail, infoLabel, onInfo) { PlayerTag(detail, scheme) }
+    }
+}
+
+/** One tag as its own button, the ripple clipped to the tag's 8 dp shape. */
+@Composable
+private fun TagButton(spoken: String, infoLabel: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+    // minimumInteractiveComponentSize: touches up to 48 dp around the tag reach it; the ripple stays on the tag.
+    Box(
+        Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = infoLabel, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = spoken },
+    ) { content() }
+}
+
+/** Dolby's double-D mark, with "+" for Dolby Digital Plus, in the player's tag style. */
+@Composable
+private fun DolbyTag(plus: Boolean, scheme: androidx.compose.material3.ColorScheme) {
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(scheme.onPrimaryContainer.copy(alpha = 0.12f)).padding(horizontal = Space.x2, vertical = Space.x1),
+        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_dolby), null, Modifier.width(18.dp).height(12.dp), scheme.onPrimaryContainer)
+        if (plus) Text("+", style = Rosto.type.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = scheme.onPrimaryContainer)
+    }
+}
+
+@Composable
+private fun BookmarksSheet(vm: PlayerViewModel, songId: Long, isPlaying: Boolean, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val position by rememberPosition(app.player, songId, isPlaying)
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
     RostoSheet(onDismiss) {
@@ -851,5 +807,35 @@ private fun BookmarksSheet(vm: PlayerViewModel, position: Long, onDismiss: () ->
                 adding = false
             },
         )
+    }
+}
+
+
+/**
+ * The colour stops of the cover's melt into [bg]: transparent until 80 % of the height, then a
+ * smoothstep ramp to opaque at 97 %, opaque to the end. A two-stop linear ramp over a short
+ * distance shows a visible edge; the eased ramp does not.
+ */
+internal fun coverMeltStops(bg: Color): Array<Pair<Float, Color>> {
+    val start = 0.80f
+    val end = 0.97f
+    val steps = 12
+    val ramp = (0..steps).map { i ->
+        val t = i / steps.toFloat()
+        val eased = t * t * (3f - 2f * t)
+        (start + (end - start) * t) to bg.copy(alpha = eased)
+    }
+    return (listOf(0f to bg.copy(alpha = 0f)) + ramp + listOf(1f to bg)).toTypedArray()
+}
+
+/** Queue and audio output as an M3 Expressive connected button group (2 dp apart, inner corners squared). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun QueueOutputGroup(scheme: androidx.compose.material3.ColorScheme, onQueue: () -> Unit, onOutput: () -> Unit) {
+    // Like shuffle/repeat: roles of the cover's scheme.
+    val d = androidx.compose.material3.ButtonGroupDefaults
+    Row(horizontalArrangement = Arrangement.spacedBy(d.ConnectedSpaceBetween)) {
+        GroupToggle(R.drawable.ic_list_music, stringResource(R.string.queue), false, leading = true, onClick = onQueue, scheme = scheme)
+        GroupToggle(R.drawable.ic_speaker, stringResource(R.string.audio_output), false, leading = false, onClick = onOutput, scheme = scheme)
     }
 }

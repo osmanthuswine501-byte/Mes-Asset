@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.rostomusic.app.data.db.MIGRATION_1_2
 import com.rostomusic.app.data.db.MIGRATION_2_3
 import com.rostomusic.app.data.db.MIGRATION_3_4
+import com.rostomusic.app.data.db.MIGRATION_4_5
 import com.rostomusic.app.data.db.RostoDatabase
 import dagger.Module
 import dagger.Provides
@@ -22,7 +23,7 @@ object AppModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): RostoDatabase =
-        Room.databaseBuilder(context, RostoDatabase::class.java, "rostomusic.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+        Room.databaseBuilder(context, RostoDatabase::class.java, "rostomusic.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
 
     /** Application-wide scope for work that must outlive a screen. */
     @Provides

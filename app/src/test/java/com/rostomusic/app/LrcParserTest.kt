@@ -82,4 +82,12 @@ class LrcParserTest {
         assertTrue(LrcParser.parse("").isEmpty)
         assertTrue(LrcParser.parse("   \n ").isEmpty)
     }
+
+    @Test
+    fun voiceMarkersAreDropped() {
+        val l = LrcParser.parse("[00:01.00]v1:If you walk away\n[00:02.00]<00:02.00>v2:Every <00:02.50>day")
+        assertEquals("If you walk away", l.lines[0].text)
+        assertEquals("Every day", l.lines[1].text)
+        assertEquals("Hello", LrcParser.parse("v1: Hello").lines[0].text)
+    }
 }

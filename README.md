@@ -1,6 +1,6 @@
 # Rostomusic
 
-Lecteur de musique local pour Android (Kotlin, Jetpack Compose, Media3). Sans compte, sans publicité, sans pistage.
+Lecteur de musique local pour Android (Kotlin, Jetpack Compose, Media3). Sans publicité, sans pistage. Un compte Rostomusic est demandé au lancement une fois Firebase configuré (voir « Comptes »).
 
 ## Compiler
 
@@ -20,11 +20,30 @@ En ligne de commande : `./gradlew assembleDebug` (ou `gradle assembleDebug`). L'
 - Infos complètes du morceau et édition des tags et de la pochette.
 - Statistiques, playlists manuelles et automatiques, import/export M3U, sauvegarde JSON.
 - Notification, écran verrouillé, Bluetooth, Android Auto, widget d'écran d'accueil.
+- Compte : e-mail et mot de passe ou Google, mot de passe oublié ; déconnexion et suppression du compte dans Réglages › Compte.
+
+## Comptes (Firebase Authentication)
+
+Sans `app/google-services.json`, l'app compile et s'ouvre **sans compte**, comme avant. Pour activer les comptes :
+
+1. Créer un projet sur la console Firebase (console.firebase.google.com), puis y ajouter une app Android de package `com.rostomusic.app`.
+2. Ajouter les empreintes SHA-1 et SHA-256 des clés de signature (debug, et celle de `keystore.properties` pour la release) : `./gradlew signingReport`.
+3. Dans Authentication › Méthode de connexion, activer « Adresse e-mail/Mot de passe » et « Google ».
+4. Télécharger `google-services.json` **après** avoir activé Google (il contient alors l'identifiant client Web utilisé par « Continuer avec Google »), puis le placer dans `app/`.
+5. Recompiler : l'écran de connexion s'affiche au lancement.
+
+Avant de publier sur Google Play : une politique de confidentialité et une page web de suppression de compte (la suppression dans l'app est déjà dans Réglages › Compte).
+
+### Vérification de l'adresse e-mail (lien Firebase)
+
+Un compte créé avec une adresse e-mail reçoit le lien de vérification de Firebase, gratuit (forfait Spark, sans serveur). L'app reste sur l'écran « Vérifiez votre adresse e-mail » tant que le lien n'est pas ouvert ; elle revérifie au retour dans l'app et toutes les 5 secondes. Les comptes Google sont déjà vérifiés.
+
+L'e-mail se règle dans Authentication › Modèles › « Vérification de l'adresse e-mail » : langue, nom de l'expéditeur, objet et texte.
 
 ## Structure
 
 - `domain/` : logique pure (analyseur LRC, file d'attente, M3U), testée dans `app/src/test`.
-- `data/` : base Room, réglages, scan, tags, paroles, sauvegardes.
+- `data/` : base Room, réglages, scan, tags, paroles, sauvegardes, compte (`data/auth`).
 - `playback/` : service Media3, effets audio, minuterie, forme d'onde.
 - `core/design/` : jetons de couleur, typographie, espacements et composants.
 - `ui/` : écrans.

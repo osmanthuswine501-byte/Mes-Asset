@@ -1,3 +1,6 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M4 11.475q0 1.775 1.188 3.05T8.15 15.95l-.85-.85q-.275-.275-.275-.7t.275-.7t.7-.275t.7.275l2.6 2.6q.3.3.3.7t-.3.7l-2.6 2.6q-.275.275-.7.275t-.7-.275t-.275-.7t.275-.7l.9-.9q-2.625-.15-4.412-2.025T2 11.5q0-2.725 1.888-4.612T8.5 5H11q.425 0 .713.288T12 6t-.288.713T11 7H8.5Q6.625 7 5.313 8.3T4 11.475M15 16h6q.425 0 .713.288T22 17t-.288.713T21 18h-6q-.425 0-.712-.288T14 17t.288-.712T15 16m0-5.5h6q.425 0 .713.288T22 11.5t-.288.713T21 12.5h-6q-.425 0-.712-.288T14 11.5t.288-.712T15 10.5M15 5h6q.425 0 .713.288T22 6t-.288.713T21 7h-6q-.425 0-.712-.288T14 6t.288-.712T15 5" android:fillColor="#FF000000" />
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Rounded "playlist-play-rounded" (Google, Apache 2.0), via Iconify / better-icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000" android:pathData="M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8zm12.775 12.475q-.125.075-.25.075t-.25-.05t-.2-.162t-.075-.263v-6.15q0-.15.075-.262t.2-.163t.25-.05t.25.075l4.6 3.05q.125.075.175.188t.05.237t-.05.238t-.175.187z"/>
 </vector>

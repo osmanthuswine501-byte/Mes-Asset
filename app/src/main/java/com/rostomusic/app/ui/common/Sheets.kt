@@ -1,5 +1,16 @@
 package com.rostomusic.app.ui.common
 
+import com.rostomusic.app.ui.go
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import com.rostomusic.app.core.design.RIcon
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +32,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -39,6 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.rostomusic.app.R
 import com.rostomusic.app.core.design.CoverArt
@@ -73,7 +84,7 @@ fun SongMenuSheet(menu: SongMenu, nav: NavController, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val context = LocalContext.current
     val song = menu.song
-    val live = app.library.songsById.collectAsState().value[song.id] ?: song
+    val live = app.library.songsById.collectAsStateWithLifecycle().value[song.id] ?: song
     fun close(action: () -> Unit) {
         onDismiss()
         action()
@@ -101,16 +112,19 @@ fun SongMenuSheet(menu: SongMenu, nav: NavController, onDismiss: () -> Unit) {
             )
             if (song.albumId >= 0) {
                 SheetItem(R.drawable.ic_disc_3, stringResource(R.string.go_to_album), {
-                    close { app.collapsePlayer(); nav.navigate(Routes.collection(CollectionType.ALBUM, song.albumId.toString())) }
+                    close { app.collapsePlayer(); nav.go(Routes.collection(CollectionType.ALBUM, song.albumId.toString())) }
                 })
                 SheetItem(R.drawable.ic_user_round, stringResource(R.string.go_to_artist), {
-                    close { app.collapsePlayer(); nav.navigate(Routes.collection(CollectionType.ARTIST, song.artist)) }
+                    close { app.collapsePlayer(); nav.go(Routes.collection(CollectionType.ARTIST, song.artist)) }
                 })
                 SheetItem(R.drawable.ic_captions, stringResource(R.string.edit_lyrics), {
-                    close { app.collapsePlayer(); nav.navigate(Routes.lyricsEditor(song.id)) }
+                    close { app.collapsePlayer(); nav.go(Routes.lyricsEditor(song.id)) }
                 })
                 SheetItem(R.drawable.ic_info, stringResource(R.string.song_info), {
-                    close { app.collapsePlayer(); nav.navigate(Routes.info(song.id)) }
+                    close { app.collapsePlayer(); nav.go(Routes.info(song.id)) }
+                })
+                SheetItem(R.drawable.ic_cloud_download, stringResource(R.string.fill_menu), {
+                    close { app.collapsePlayer(); nav.go(Routes.fill("song", song.id)) }
                 })
                 SheetItem(R.drawable.ic_share_2, stringResource(R.string.share), { close { app.share(context, song) } })
             }
@@ -127,7 +141,7 @@ fun SongMenuSheet(menu: SongMenu, nav: NavController, onDismiss: () -> Unit) {
 @Composable
 fun PlaylistPickerSheet(songs: List<Song>, onDismiss: () -> Unit) {
     val app = LocalApp.current
-    val playlists by app.library.playlists.collectAsState()
+    val playlists by app.library.playlists.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
     RostoSheet(onDismiss) {
         SheetTitle(stringResource(R.string.add_to_playlist), pluralStringResource(R.plurals.songs_count, songs.size, songs.size))
@@ -198,7 +212,7 @@ fun TextInputDialog(
 @Composable
 fun SleepTimerSheet(onDismiss: () -> Unit) {
     val app = LocalApp.current
-    val state by app.sleepTimer.state.collectAsState()
+    val state by app.sleepTimer.state.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state) {
         while (state is SleepState.Until) {
@@ -238,7 +252,7 @@ fun SleepTimerSheet(onDismiss: () -> Unit) {
 @Composable
 fun SpeedSheet(onDismiss: () -> Unit) {
     val app = LocalApp.current
-    val state by app.playerState.collectAsState()
+    val state by app.playerState.collectAsStateWithLifecycle()
     var value by remember { mutableFloatStateOf(state.speed) }
     val c = Rosto.colors
     RostoSheet(onDismiss) {
@@ -249,7 +263,6 @@ fun SpeedSheet(onDismiss: () -> Unit) {
                 onValueChange = { value = (it * 20).roundToInt() / 20f },
                 onValueChangeFinished = { app.player.setSpeed(value) },
                 valueRange = 0.5f..2f,
-                stateDescriptionText = "%.2f×".format(value),
             )
             Spacer(Modifier.height(Space.x2))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
@@ -263,6 +276,56 @@ fun SpeedSheet(onDismiss: () -> Unit) {
                         },
                         container = c.surfaceAlt,
                     )
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * "Choisir un artiste": one row per artist of the song, the main one first and highlighted
+ * (Material 3 Expressive segmented list: large outer corners, small inner ones, a thin gap).
+ */
+@Composable
+fun ArtistPickerSheet(names: List<String>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val c = Rosto.colors
+    val songs = app.library.songs.collectAsStateWithLifecycle().value
+    RostoSheet(onDismiss) {
+        SheetTitle(stringResource(R.string.artist_pick_title))
+        // The library's list style: one segmented group, 16 dp outside, 4 dp between rows.
+        Column(
+            Modifier.navigationBarsPadding().padding(horizontal = Space.screen).padding(bottom = Space.x4),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            names.forEachIndexed { i, name ->
+                val top = if (i == 0) 16.dp else 4.dp
+                val bottom = if (i == names.lastIndex) 16.dp else 4.dp
+                val count = remember(name, songs) { songs.count { com.rostomusic.app.domain.ArtistNames.has(it.artist, name) } }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
+                        .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable(role = Role.Button) { onPick(name) }
+                        .heightIn(min = 72.dp).padding(horizontal = Space.x3, vertical = Space.x2),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val photo = remember(name) { app.artistPhoto(name) }
+                    val cover = remember(name, songs) { songs.firstOrNull { com.rostomusic.app.domain.ArtistNames.has(it.artist, name) } }
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(c.card)) {
+                        if (photo != null) coil.compose.AsyncImage(photo, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        else if (cover != null) CoverArt(cover, Modifier.fillMaxSize(), radius = 0.dp)
+                    }
+                    Spacer(Modifier.width(Space.x3))
+                    Column(Modifier.weight(1f)) {
+                        Text(name, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (i == 0) stringResource(R.string.artist_main) + " · " + pluralStringResource(R.plurals.songs_count, count, count)
+                            else pluralStringResource(R.plurals.songs_count, count, count),
+                            style = Rosto.type.label, color = c.textSecondary, maxLines = 1,
+                        )
+                    }
+                    RIcon(R.drawable.ic_chevron_right, null, tint = c.textSecondary, size = 24.dp)
                 }
             }
         }

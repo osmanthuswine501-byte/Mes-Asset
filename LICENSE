@@ -1,0 +1,24 @@
+Rostomusic
+© 2026 Prismatek. Tous droits réservés.
+
+Logiciel propriétaire.
+
+Ce logiciel, son code source, son code compilé, son design, ses textes et ses
+ressources graphiques sont la propriété exclusive de Prismatek.
+
+Sans l'accord écrit préalable de Prismatek, il est interdit de :
+- copier, reproduire ou redistribuer tout ou partie du logiciel ;
+- le modifier, l'adapter ou en créer des œuvres dérivées ;
+- le décompiler, le désassembler ou en extraire le code source,
+  sauf dans les cas expressément autorisés par la loi applicable ;
+- le louer, le vendre, le prêter ou le mettre à disposition d'un tiers.
+
+Les versions de test (bêta) sont confiées à titre personnel et ne doivent
+pas être partagées.
+
+Le logiciel est fourni « en l'état », sans garantie d'aucune sorte.
+
+Les composants tiers inclus restent soumis à leurs propres licences :
+police Google Sans Flex (OFL), icônes Lucide (ISC), Material Symbols
+(Apache 2.0), bibliothèques AndroidX, Media3 et Firebase (Apache 2.0),
+décodeur FFmpeg (GPL v3).

@@ -29,7 +29,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +44,7 @@ import androidx.navigation.NavController
 import com.rostomusic.app.R
 import com.rostomusic.app.core.design.EmptyState
 import com.rostomusic.app.core.design.IconBtn
+import com.rostomusic.app.core.design.LocalReduceMotion
 import com.rostomusic.app.core.design.Pill
 import com.rostomusic.app.core.design.PrimaryButton
 import com.rostomusic.app.core.design.Radius
@@ -72,7 +72,7 @@ fun LyricsEditorScreen(nav: NavController) {
     val sync by vm.sync.collectAsStateWithLifecycle()
     val syncIndex by vm.syncIndex.collectAsStateWithLifecycle()
     val state by app.playerState.collectAsStateWithLifecycle()
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.events.collect { app.message(it) } }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -97,9 +97,25 @@ fun LyricsEditorScreen(nav: NavController) {
     val lines = sync
     if (lines != null) {
         BackHandler { vm.finishSync(false) }
-        val position by rememberPosition(vm.player, s?.id)
+        val position by rememberPosition(vm.player, s?.id, state.isPlaying)
         val listState = rememberLazyListState()
-        LaunchedEffect(syncIndex) { if (syncIndex > 1) listState.animateScrollToItem(syncIndex - 1) }
+        val reduceMotion = LocalReduceMotion.current
+        // A line is identified by its time and text; repeated lines (same time and text)
+        // get a suffix so keys stay unique — lazy lists crash on duplicates.
+        val lineKeys = remember(lines) {
+            val seen = HashMap<String, Int>()
+            lines.map { line ->
+                val base = "${line.timeMs}:${line.text}"
+                val n = (seen[base] ?: 0) + 1
+                seen[base] = n
+                if (n == 1) base else "$base#$n"
+            }
+        }
+        LaunchedEffect(syncIndex) {
+            if (syncIndex > 1) {
+                if (reduceMotion) listState.scrollToItem(syncIndex - 1) else listState.animateScrollToItem(syncIndex - 1)
+            }
+        }
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {
             TopBar(stringResource(R.string.lyrics_sync_title), onBack = { vm.finishSync(false) }) {
                 Text(formatDuration(position), style = Rosto.type.label, color = c.textMuted, modifier = Modifier.padding(end = Space.x4))
@@ -109,7 +125,7 @@ fun LyricsEditorScreen(nav: NavController) {
                 modifier = Modifier.padding(horizontal = Space.screen),
             )
             LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(Space.screen), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
-                itemsIndexed(lines) { i, line ->
+                itemsIndexed(lines, key = { i, _ -> lineKeys[i] }) { i, line ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             line.timeMs?.let { LrcParser.formatTime(it) } ?: "--:--.--",
@@ -134,7 +150,7 @@ fun LyricsEditorScreen(nav: NavController) {
                     PrimaryButton(
                         stringResource(if (syncIndex >= lines.size) R.string.lyrics_sync_done else R.string.lyrics_sync_mark),
                         { if (syncIndex >= lines.size) vm.finishSync(true) else vm.mark() },
-                        Modifier.weight(1f),
+                        Modifier.weight(1f).height(64.dp),
                     )
                 }
                 if (syncIndex in 1 until lines.size) {

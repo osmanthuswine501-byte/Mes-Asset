@@ -108,8 +108,8 @@ class RostoWidget : GlanceAppWidget() {
             }
             Spacer(GlanceModifier.width(12.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(title, maxLines = 1, style = TextStyle(color = primary, fontSize = 15.sp, fontWeight = FontWeight.Medium))
-                if (artist.isNotEmpty()) Text(artist, maxLines = 1, style = TextStyle(color = secondary, fontSize = 13.sp))
+                Text(title, maxLines = 1, style = TextStyle(color = primary, fontSize = 16.sp, fontWeight = FontWeight.Medium))
+                if (artist.isNotEmpty()) Text(artist, maxLines = 1, style = TextStyle(color = secondary, fontSize = 14.sp))
             }
             Control(R.drawable.ic_skip_back_filled, R.string.cd_previous, primary, actionRunCallback<PreviousAction>())
             Control(

@@ -41,8 +41,15 @@ class AppViewModel @Inject constructor(
     val settingsStore: SettingsStore,
     val sleepTimer: SleepTimer,
     val audioRoute: com.rostomusic.app.playback.AudioRoute,
+    /** Bit-perfect to a USB DAC: whether one is plugged in, and the format sent unchanged. */
+    val bitPerfect: com.rostomusic.app.playback.BitPerfect,
     bus: PlaybackBus,
     artistPrefetcher: com.rostomusic.app.data.repo.ArtistPrefetcher,
+    /** Animated covers and banners (the user's cover.mp4, else Apple Music). */
+    val motion: com.rostomusic.app.data.apple.MotionArtwork,
+    val motionPrefetch: com.rostomusic.app.data.apple.MotionPrefetcher,
+    /** The Rostomusic account (off without google-services.json). */
+    val auth: com.rostomusic.app.data.auth.AuthRepository,
 ) : ViewModel() {
     /** Artist photos already fetched in the background, by artist name ("" = none), for the Artists grid. */
     val artistPhotos = artistPrefetcher.photos
@@ -53,6 +60,8 @@ class AppViewModel @Inject constructor(
     val playerExpanded = MutableStateFlow(false)
     val playerPanel = MutableStateFlow(PlayerPanel.NONE)
     val songMenu = MutableStateFlow<SongMenu?>(null)
+    /** Artists of a song when it has several: the "Choisir un artiste" sheet is open. */
+    val artistPicker = MutableStateFlow<List<String>?>(null)
     val playlistPicker = MutableStateFlow<List<Song>?>(null)
     val messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 8)
 
@@ -70,6 +79,11 @@ class AppViewModel @Inject constructor(
             bus.errors.collect { title -> messages.emit(UiMessage(R.string.unsupported_format, listOf(title))) }
         }
     }
+
+    /** The artist's photo for small avatars: Apple's with animated covers on, else Deezer's; null when unknown yet. */
+    fun artistPhoto(name: String): String? =
+        (if (settings.value?.motionArtwork == true) motion.peekArtistPhoto(name) else null)
+            ?: artistPhotos.value[name]?.takeIf { it.isNotEmpty() }
 
     fun message(@StringRes res: Int, vararg args: Any) {
         messages.tryEmit(UiMessage(res, args.toList()))
@@ -97,6 +111,10 @@ class AppViewModel @Inject constructor(
     fun toggleFavorite(song: Song) {
         if (song.id < 0) return
         viewModelScope.launch { library.setFavorite(song.id, !song.favorite) }
+    }
+
+    fun toggleAlbumFavorite(albumId: Long) {
+        viewModelScope.launch { library.setAlbumFavorite(albumId, albumId !in library.favoriteAlbums.value) }
     }
 
     fun addToPlaylist(playlistId: Long, songs: List<Song>) {
@@ -165,7 +183,13 @@ object Routes {
     const val COLLECTION = "collection/{type}?key={key}"
     const val INFO = "info/{id}"
     const val LYRICS_EDITOR = "lyrics/{id}"
+    const val FILL = "fill/{kind}/{id}"
+    const val ARTIST_SONGS = "artist_songs?type={type}&key={key}"
+    const val ARTIST_ALBUMS = "artist_albums?type={type}&key={key}"
+    const val ARTIST_CONCERTS = "artist_concerts?type={type}&key={key}"
     const val EQUALIZER = "equalizer"
+    const val SAVED_MOTION = "saved_motion"
+    const val DEBUG_LOG = "debug_log"
     const val STATS = "stats"
     const val CUSTOMIZE = "customize"
     const val ALBUMS = "albums"
@@ -176,4 +200,10 @@ object Routes {
     fun collection(type: String, key: String = "") = "collection/$type?key=${android.net.Uri.encode(key)}"
     fun info(id: Long) = "info/$id"
     fun lyricsEditor(id: Long) = "lyrics/$id"
+    /** "Compléter les infos depuis Apple Music" for a song ([kind] "song") or an album ("album"). */
+    fun fill(kind: String, id: Long) = "fill/$kind/$id"
+    /** The artist's whole song ranking, album grid and concert list. */
+    fun artistSongs(name: String) = "artist_songs?type=artist&key=" + android.net.Uri.encode(name)
+    fun artistAlbums(name: String) = "artist_albums?type=artist&key=" + android.net.Uri.encode(name)
+    fun artistConcerts(name: String) = "artist_concerts?type=artist&key=" + android.net.Uri.encode(name)
 }

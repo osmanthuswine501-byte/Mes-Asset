@@ -1,21 +1,24 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.rostomusic.app.core.design
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
+import androidx.compose.foundation.LocalIndication
+
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,121 +37,97 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchColors
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import coil.compose.AsyncImagePainter
-import coil.request.ImageRequest
 import com.rostomusic.app.R
 import com.rostomusic.app.data.db.Song
-import com.rostomusic.app.data.db.SongQuality
 import com.rostomusic.app.data.settings.RowSubtitle
-import com.rostomusic.app.domain.AudioQuality
-import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun RIcon(
     @DrawableRes id: Int,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
+    tint: Color = Rosto.colors.textPrimary,
     size: Dp = 22.dp,
 ) {
     Icon(painterResource(id), contentDescription, modifier.size(size), tint)
 }
 
-/** Bouton icône rond avec cible tactile minimale de 48 dp et sans double annonce TalkBack. */
+/** Round icon button with a 48dp touch target. */
 @Composable
 fun IconBtn(
     @DrawableRes icon: Int,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
+    tint: Color = Rosto.colors.textPrimary,
     container: Color = Color.Transparent,
     size: Dp = Space.touch,
     iconSize: Dp = 22.dp,
     enabled: Boolean = true,
+    /** Non-null makes it a toggle button: announced as on or off, and shown on a tonal container when on. */
+    toggled: Boolean? = null,
 ) {
     val press = remember { MutableInteractionSource() }
-    val corner = morphCorner(press, rest = size / 2)
+    val corner = morphCorner(press, rest = size / 2, selected = toggled == true)
+    val fill = if (toggled == true) Rosto.colors.accentContainer else container
+    val ink = if (toggled == true) Rosto.colors.onAccentContainer else tint
+    val action = if (toggled != null) {
+        Modifier.toggleable(toggled, press, LocalIndication.current, enabled = enabled, role = Role.Checkbox) { onClick() }
+    } else {
+        Modifier.clickable(press, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
+    }
     Box(
         modifier
+            // The touch area never drops under 48 dp, even when the drawn circle is smaller.
             .minimumInteractiveComponentSize()
             .pressScale(press)
             .size(size)
             .clip(RoundedCornerShape(corner))
-            .background(container)
-            .clickable(press, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
+            .background(fill)
+            .then(action)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        RIcon(icon, null, tint = if (enabled) tint else tint.copy(alpha = 0.4f), size = iconSize)
+        RIcon(icon, null, tint = if (enabled) ink else ink.copy(alpha = 0.4f), size = iconSize)
     }
 }
 
-/** Retourne une fonction déclenchant un retour haptique si activé. */
+/** Returns a function that gives a short vibration when the user enabled haptics. */
 @Composable
 fun rememberHaptic(): () -> Unit {
     val haptic = LocalHapticFeedback.current
@@ -156,14 +135,17 @@ fun rememberHaptic(): () -> Unit {
     return remember(haptic, enabled) { { if (enabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress) } }
 }
 
+/**
+ * Album cover. A stable generated gradient stands in when the file has no artwork. As a [banner] it
+ * has no music-note placeholder and starts from the list's copy already in memory.
+ */
 @Composable
 fun CoverArt(albumId: Long, seed: String, modifier: Modifier = Modifier, radius: Dp = Radius.cover, banner: Boolean = false) {
     CoverBox(seed, modifier, radius, placeholderIcon = !banner) {
         if (albumId != -1L) {
+            // Android's album art first; when it has none, the picture embedded in the file.
             var model by remember(albumId) { mutableStateOf(Song.albumArtUri(albumId)) }
-            val onError = { _: AsyncImagePainter.State.Error ->
-                if (albumId >= 0 && model.scheme != "rostoart") model = Song.embeddedArtUri(albumId)
-            }
+            val onError = { _: coil.compose.AsyncImagePainter.State.Error -> if (albumId >= 0 && model.scheme != "rostoart") model = Song.embeddedArtUri(albumId) }
             if (banner) {
                 FadeInPicture(model, onError, Modifier.fillMaxSize())
             } else {
@@ -173,6 +155,11 @@ fun CoverArt(albumId: Long, seed: String, modifier: Modifier = Modifier, radius:
     }
 }
 
+/**
+ * One song's own cover, never the picture of another song of the same folder. As a [banner] it has
+ * no music-note placeholder and starts from the small copy already in memory (the list's cover), so
+ * a page banner never flashes empty while the large picture is read.
+ */
 @Composable
 fun CoverArt(song: Song, modifier: Modifier = Modifier, radius: Dp = Radius.cover, banner: Boolean = false) {
     CoverBox(song.album.ifEmpty { song.title }, modifier, radius, placeholderIcon = !banner) {
@@ -181,66 +168,73 @@ fun CoverArt(song: Song, modifier: Modifier = Modifier, radius: Dp = Radius.cove
     }
 }
 
+/** A full-width picture that fades in over the page colour as soon as it is ready. */
 @Composable
 fun BannerImage(model: Any, modifier: Modifier = Modifier) = FadeInPicture(model, null, modifier)
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * The picture is invisible until loaded, then fades in over 200 ms (none when motion is reduced), so
+ * it never pops in whole, whether it comes from memory, the disk or the network.
+ */
 @Composable
-private fun FadeInPicture(model: Any, onError: ((AsyncImagePainter.State.Error) -> Unit)?, modifier: Modifier) {
-    val context = LocalContext.current
-    val request = remember(model) { ImageRequest.Builder(context).data(model).crossfade(false).build() }
+private fun FadeInPicture(model: Any, onError: ((coil.compose.AsyncImagePainter.State.Error) -> Unit)?, modifier: Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val request = remember(model) { coil.request.ImageRequest.Builder(context).data(model).crossfade(false).build() }
     var ready by remember(model) { mutableStateOf(false) }
-    val alpha by animateFloatAsState(
-        targetValue = if (ready) 1f else 0f,
-        animationSpec = if (LocalReduceMotion.current) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+    val alpha by androidx.compose.animation.core.animateFloatAsState(
+        if (ready) 1f else 0f,
+        if (LocalReduceMotion.current) androidx.compose.animation.core.tween(0) else MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "bannerFade",
     )
     AsyncImage(
-        model = request,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        onSuccess = { ready = true },
-        onError = { onError?.invoke(it) },
+        model = request, contentDescription = null, contentScale = ContentScale.Crop,
+        onSuccess = { ready = true }, onError = { onError?.invoke(it) },
         modifier = modifier.graphicsLayer { this.alpha = alpha },
     )
 }
 
 @Composable
 private fun CoverBox(seed: String, modifier: Modifier, requested: Dp, placeholderIcon: Boolean = true, image: @Composable () -> Unit) {
-    @Suppress("UNUSED_VARIABLE") val unused = seed
+    // Every picture is square with barely rounded corners; 0 stays for full-bleed banners.
     val radius = when (requested) { 0.dp -> 0.dp; Radius.disc -> 500.dp; else -> Radius.image }
-    Box(
-        modifier
-            .clip(RoundedCornerShape(radius))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (placeholderIcon) {
-            Icon(
-                painter = painterResource(R.drawable.ic_music),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(0.32f),
-                tint = MaterialTheme.colorScheme.outline,
-            )
-        }
+    // A missing picture is a calm neutral tile with a discreet note, never a random gradient.
+    val c = Rosto.colors
+    Box(modifier.clip(RoundedCornerShape(radius)).background(c.surfaceAlt), contentAlignment = Alignment.Center) {
+        if (placeholderIcon) Icon(painterResource(R.drawable.ic_music), null, Modifier.fillMaxSize(0.32f), c.textMuted)
         image()
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * Opens the tabs when they are hidden (phone held sideways), or null when they are on screen.
+ * Set by the app; the screen titles show a menu button when it is there.
+ */
+val LocalOpenNav = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Opens an artist from anywhere: the page of the only artist, or the "Choisir un artiste" sheet
+ * when the song has several. Set by the app; does nothing in previews.
+ */
+val LocalOpenArtists = androidx.compose.runtime.staticCompositionLocalOf<(List<String>) -> Unit> { {} }
+
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.displayMediumEmphasized,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.semantics { heading() },
-    )
+    val openNav = LocalOpenNav.current
+    val title: @Composable (Modifier) -> Unit = { m ->
+        Text(
+            text, style = Rosto.type.display, color = Rosto.colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = m.semantics { heading() },
+        )
+    }
+    if (openNav == null) title(modifier)
+    else Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        // Tabs hidden: the menu button beside the title opens them.
+        IconBtn(R.drawable.ic_menu, stringResource(R.string.cd_open_navigation), openNav, tint = Rosto.colors.textPrimary)
+        Spacer(Modifier.width(Space.x2))
+        title(Modifier.weight(1f))
+    }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SectionHeader(
     title: String,
@@ -253,23 +247,18 @@ fun SectionHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = title,
-            style = MaterialTheme.typography.titleLargeEmphasized,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            title, style = Rosto.type.title, color = Rosto.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
         if (onAddAll != null) {
-            IconBtn(R.drawable.ic_list_plus, stringResource(R.string.add_all_to_queue), onAddAll, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconBtn(R.drawable.ic_list_plus, stringResource(R.string.add_all_to_queue), onAddAll, tint = Rosto.colors.textSecondary)
         }
         if (onSeeAll != null) {
-            IconBtn(R.drawable.ic_chevron_right, stringResource(R.string.see_all), onSeeAll, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconBtn(R.drawable.ic_chevron_right, stringResource(R.string.see_all), onSeeAll, tint = Rosto.colors.textSecondary)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Pill(
     text: String,
@@ -279,50 +268,47 @@ fun Pill(
     @DrawableRes icon: Int? = null,
     container: Color? = null,
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else container ?: MaterialTheme.colorScheme.surfaceContainer
-    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val c = Rosto.colors
+    // Material 3 chip: 32 dp tall, 8 dp corners. Selected = tonal container plus a check, so the state
+    // never rests on colour alone.
+    val bg = if (selected) c.accentContainer else container ?: c.card
+    val fg = if (selected) c.onAccentContainer else c.textSecondary
     val press = remember { MutableInteractionSource() }
-    val corner = morphCorner(press, selected = selected)
     Box(
-        modifier
-            .pressScale(press)
-            .heightIn(min = Space.touch)
-            .clickable(press, null, role = Role.Tab, onClick = onClick),
+        modifier.pressScale(press).heightIn(min = Space.touch)
+            .clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick)
+            .semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.height(40.dp).clip(RoundedCornerShape(corner)).background(bg).padding(horizontal = Space.x4),
+            Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = Space.x3),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.x2),
         ) {
-            if (icon != null) RIcon(icon, null, tint = fg, size = 18.dp)
-            Text(
-                text = text,
-                style = if (selected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-                color = fg,
-                maxLines = 1,
-            )
+            if (selected) RIcon(R.drawable.ic_check, null, tint = fg, size = 18.dp)
+            else if (icon != null) RIcon(icon, null, tint = fg, size = 18.dp)
+            Text(text, style = Rosto.type.label.copy(fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium), color = fg, maxLines = 1)
         }
     }
 }
 
+/** Small static label, e.g. the audio format or a genre. */
 @Composable
 fun Badge(text: String, modifier: Modifier = Modifier, hueSeed: String? = null) {
+    val c = Rosto.colors
+    val bg: Color
+    val fg: Color
+    // Genre chips are neutral like every other chip; colour carries no meaning here.
     @Suppress("UNUSED_VARIABLE") val unused = hueSeed
+    bg = c.surfaceAlt
+    fg = c.textSecondary
     Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        modifier = modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = Space.x2 + 2.dp, vertical = Space.x1),
+        text, style = Rosto.type.caption, color = fg, maxLines = 1,
+        modifier = modifier.clip(CircleShape).background(bg).padding(horizontal = Space.x2 + 2.dp, vertical = Space.x1),
     )
 }
 
-/** Bouton d'action primaire haute emphase (1 seul par écran). */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Expressive filled button: 56 dp, fully round at rest, springs to a soft square while pressed. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -331,98 +317,73 @@ fun PrimaryButton(
     @DrawableRes icon: Int? = null,
     enabled: Boolean = true,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        modifier = modifier
+    val c = Rosto.colors
+    val press = remember { MutableInteractionSource() }
+    val corner = morphCorner(press)
+    Row(
+        modifier
+            .pressScale(press)
             .height(56.dp)
-            .semantics {
-                role = Role.Button
-                contentDescription = text
-            },
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
+            .clip(RoundedCornerShape(corner))
+            .background(if (enabled) c.accent else c.surfaceAlt)
+            .clickable(press, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Space.x4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.x2, Alignment.CenterHorizontally),
     ) {
-        if (icon != null) {
-            RIcon(icon, null, tint = MaterialTheme.colorScheme.onPrimary, size = 20.dp)
-            Spacer(Modifier.width(Space.x2))
-        }
-        Text(text, style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 1)
+        val fg = if (enabled) c.onAccent else c.textMuted
+        if (icon != null) RIcon(icon, null, tint = fg, size = 20.dp)
+        Text(text, style = Rosto.type.bodyStrong, color = fg, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
-/** Bouton secondaire moyenne emphase (Tonal). */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Expressive tonal button: same size and morph as [PrimaryButton], on the tonal container. */
 @Composable
 fun SecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int? = null,
-    container: Color = MaterialTheme.colorScheme.secondaryContainer,
+    container: Color = Rosto.colors.accentContainer,
 ) {
-    val contentColor = if (container == MaterialTheme.colorScheme.secondaryContainer) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    FilledTonalButton(
-        onClick = onClick,
-        shape = CircleShape,
-        modifier = modifier
+    val c = Rosto.colors
+    val press = remember { MutableInteractionSource() }
+    val corner = morphCorner(press)
+    val fg = if (container == c.accentContainer) c.onAccentContainer else c.textPrimary
+    Row(
+        modifier
+            .pressScale(press)
             .height(56.dp)
-            .semantics {
-                role = Role.Button
-                contentDescription = text
-            },
-        colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = container,
-            contentColor = contentColor,
-        ),
+            .clip(RoundedCornerShape(corner))
+            .background(container)
+            .clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Space.x4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.x2, Alignment.CenterHorizontally),
     ) {
-        if (icon != null) {
-            RIcon(icon, null, tint = contentColor, size = 20.dp)
-            Spacer(Modifier.width(Space.x2))
-        }
-        Text(text, style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 1)
+        if (icon != null) RIcon(icon, null, tint = fg, size = 20.dp)
+        Text(text, style = Rosto.type.bodyStrong, color = fg, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
-/**
- * Carte Bento M3 Expressive (Medium = 12.dp).
- * Règle 1 : ne JAMAIS passer de [onClick] si la carte contient un Slider, Switch, Checkbox ou TextField.
- */
 @Composable
 fun BentoCard(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    color: Color = Rosto.colors.card,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val press = remember { MutableInteractionSource() }
-    val shape = if (onClick != null) {
-        RoundedCornerShape(morphCorner(press, rest = 12.dp, pressed = 20.dp))
-    } else {
-        MaterialTheme.shapes.medium
-    }
     Column(
         modifier
             .then(if (onClick != null) Modifier.pressScale(press) else Modifier)
-            .clip(shape)
+            .clip(RoundedCornerShape(Radius.tile))
             .background(color)
             .then(if (onClick != null) Modifier.clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick) else Modifier),
         content = content,
     )
 }
 
-/**
- * TopAppBar M3 Expressive utilisant nativement [MediumFlexibleTopAppBar]
- * avec typographie [headlineMediumEmphasized] (max 2 lignes).
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TopBar(
     title: String,
@@ -430,47 +391,44 @@ fun TopBar(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    MediumFlexibleTopAppBar(
-        modifier = modifier,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMediumEmphasized,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-        },
-        navigationIcon = {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    RIcon(R.drawable.ic_chevron_left, stringResource(R.string.back))
-                }
-            }
-        },
-        actions = actions,
-    )
+    Row(
+        modifier.fillMaxWidth().height(64.dp).padding(horizontal = Space.x1),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) IconBtn(R.drawable.ic_chevron_left, stringResource(R.string.back), onBack)
+        else Spacer(Modifier.width(Space.x4))
+        Text(
+            title, style = Rosto.type.heading, color = Rosto.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = Space.x1).semantics { heading() },
+        )
+        actions()
+    }
 }
 
+private val EQ_STILL = floatArrayOf(0.45f, 0.8f, 0.6f)
+
+/** Three bars that move while the track plays, shown on the row of the current song. */
 @Composable
-fun EqualizerBars(playing: Boolean, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+fun EqualizerBars(playing: Boolean, modifier: Modifier = Modifier, color: Color = Rosto.colors.accentText) {
     val animate = playing && !LocalReduceMotion.current
-    val heights = if (animate) {
+    // The animated heights are read only while drawing: no recomposition or layout on every frame.
+    val bars = if (animate) {
         val t = rememberInfiniteTransition(label = "eq")
-        listOf(420, 560, 340).map { d ->
-            // Correction M3 : Remplacement de LinearEasing par EaseOutStrong (Motion Expressive)
-            val v by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(d, easing = EaseOutStrong), RepeatMode.Reverse), label = "bar")
-            v
-        }
-    } else listOf(0.45f, 0.8f, 0.6f)
-    Row(modifier.size(18.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
-        heights.forEach { h ->
-            Box(Modifier.weight(1f).fillMaxHeight(h).clip(CircleShape).background(color))
+        listOf(420, 560, 340).map { d -> t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(d, easing = LinearEasing), RepeatMode.Reverse), label = "bar") }
+    } else null
+    androidx.compose.foundation.Canvas(modifier.size(18.dp)) {
+        val gap = 2.dp.toPx()
+        val w = (size.width - 2 * gap) / 3
+        for (i in 0..2) {
+            val h = size.height * (bars?.get(i)?.value ?: EQ_STILL[i])
+            drawRoundRect(
+                color, androidx.compose.ui.geometry.Offset(i * (w + gap), size.height - h),
+                androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(w / 2),
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SongRow(
     song: Song,
@@ -479,79 +437,56 @@ fun SongRow(
     modifier: Modifier = Modifier,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
-    number: Int? = null,
     onAdd: (() -> Unit)? = null,
     onMore: (() -> Unit)? = null,
 ) {
+    val c = Rosto.colors
     val highlight = isCurrent
-    val press = remember { MutableInteractionSource() }
-    val rowCorner = morphCorner(press, rest = if (highlight) 16.dp else 4.dp, pressed = 16.dp, selected = highlight)
-    // Correction M3 : Suppression du clickable global sur la Row principale pour ne pas englober les IconBtn
+    // The playing row keeps the shape of the other rows; only its colours follow its cover.
+    val pill = rememberPillColors(if (isCurrent) song.artUri else null, PillColors(c.accent.copy(alpha = Alpha.NOW_PLAYING), c.accentText, c.textSecondary))
+    val rowCorner = Radius.image
+    val coverCorner = Radius.small
+    val titleColor = if (isCurrent) pill.content else c.textPrimary
+    val subColor = if (isCurrent) pill.secondary else c.textSecondary
     Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = if (highlight) Space.x2 else 0.dp)
-            .clip(RoundedCornerShape(rowCorner))
-            .then(if (highlight) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
-            .padding(start = if (highlight) Space.x3 else Space.screen, end = Space.x2)
-            .heightIn(min = 68.dp),
+        modifier.fillMaxWidth()
+            .then(if (highlight) Modifier.padding(horizontal = Space.x2).clip(RoundedCornerShape(rowCorner)).background(pill.container) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(start = if (highlight) Space.x3 else Space.screen, end = Space.x2).heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Correction M3 : Clic isolé uniquement sur la zone de gauche (CoverArt/numéro + textes)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(rowCorner))
-                .clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick)
-                .padding(vertical = Space.x2),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (number != null) {
-                Box(Modifier.width(32.dp), contentAlignment = Alignment.CenterStart) {
-                    if (isCurrent) EqualizerBars(isPlaying)
-                    else Text(
-                        number.toString().padStart(2, '0'),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.outline,
-                    )
-                }
-            } else {
-                CoverArt(song, Modifier.size(CoverSize.m), Radius.small)
-                Spacer(Modifier.width(Space.x3))
-            }
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.titleSmallEmphasized,
-                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (LocalSongQuality.current[song.id]?.explicit == true) {
-                        Spacer(Modifier.width(6.dp))
-                        ExplicitBadge()
-                    }
-                    if (number == null) {
-                        Spacer(Modifier.width(6.dp))
-                        QualityTag(songQuality(song))
-                    }
-                }
+        CoverArt(song, Modifier.size(com.rostomusic.app.core.design.CoverSize.m), coverCorner)
+        Spacer(Modifier.width(Space.x3))
+        Column(Modifier.weight(1f).padding(vertical = Space.x2)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    song.title, style = Rosto.type.bodyStrong, color = titleColor,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
+                if (LocalSongQuality.current[song.id]?.explicit == true) {
+                    Spacer(Modifier.width(6.dp))
+                    ExplicitBadge()
+                }
             }
+            // The artists' names lead to their page (or the choice between them); the row itself plays.
+            val openArtists = LocalOpenArtists.current
+            val artists = remember(song.artist) { com.rostomusic.app.domain.ArtistNames.split(song.artist) }
+            val artistLabel = stringResource(R.string.cd_open_artist)
+            Text(
+                subtitle, style = Rosto.type.label, color = subColor,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = if (artists.isEmpty()) Modifier else Modifier
+                    .clickable(onClickLabel = artistLabel, role = Role.Button) { openArtists(artists) },
+            )
+            if (largeText()) QualityText(songQuality(song), subColor)
         }
-        if (isCurrent && number == null) {
-            EqualizerBars(isPlaying, Modifier.padding(horizontal = Space.x2))
+        if (isCurrent) {
+            EqualizerBars(isPlaying, Modifier.padding(horizontal = Space.x2), color = pill.content)
         }
-        if (onAdd != null) IconBtn(R.drawable.ic_plus, stringResource(R.string.add_to_queue), onAdd, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (onMore != null) IconBtn(R.drawable.ic_ellipsis, stringResource(R.string.more_options), onMore, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The quality is information, not a control: quiet text at the end of the row.
+        if (!largeText()) QualityText(songQuality(song), subColor, Modifier.padding(start = Space.x2))
+        if (onAdd != null) IconBtn(R.drawable.ic_plus, stringResource(R.string.add_to_queue), onAdd, tint = subColor)
+        if (onMore != null) IconBtn(R.drawable.ic_ellipsis, stringResource(R.string.more_options), onMore, tint = subColor)
         else Spacer(Modifier.width(Space.x3))
     }
 }
@@ -566,7 +501,6 @@ fun songSubtitle(song: Song, mode: RowSubtitle): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EmptyState(
     @DrawableRes icon: Int,
@@ -576,30 +510,18 @@ fun EmptyState(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    val c = Rosto.colors
     Column(
         modifier.fillMaxWidth().padding(horizontal = Space.x8, vertical = Space.x10),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.size(88.dp).clip(cookie9()).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            RIcon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, size = 32.dp)
+        Box(Modifier.size(88.dp).clip(cookie9()).background(c.accentContainer), contentAlignment = Alignment.Center) {
+            RIcon(icon, null, tint = c.onAccentContainer, size = 32.dp)
         }
         Spacer(Modifier.height(Space.x4))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmallEmphasized,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
+        Text(title, style = Rosto.type.heading, color = c.textPrimary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(Space.x1))
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        Text(body, style = Rosto.type.body, color = c.textSecondary, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Space.x5))
             PrimaryButton(actionLabel, onAction)
@@ -607,19 +529,18 @@ fun EmptyState(
     }
 }
 
+/** Placeholder rows shown while the library loads. */
 @Composable
 fun SkeletonRows(count: Int = 8, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().padding(vertical = Space.x3), contentAlignment = Alignment.Center) {
-            RostoLoading()
-        }
+    val c = Rosto.colors
+    Column(modifier.fillMaxWidth()) {
         repeat(count) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Space.screen).height(68.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(52.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer))
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.screen).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(Radius.small)).background(c.card))
                 Spacer(Modifier.width(Space.x3))
                 Column(verticalArrangement = Arrangement.spacedBy(Space.x2)) {
-                    Box(Modifier.width(180.dp).height(12.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer))
-                    Box(Modifier.width(110.dp).height(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLow))
+                    Box(Modifier.width(180.dp).height(12.dp).clip(CircleShape).background(c.card))
+                    Box(Modifier.width(110.dp).height(10.dp).clip(CircleShape).background(c.card))
                 }
             }
         }
@@ -629,56 +550,34 @@ fun SkeletonRows(count: Int = 8, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RostoSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val c = Rosto.colors
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.extraLarge,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = Alpha.SCRIM),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)) },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
+        containerColor = c.card,
+        contentColor = c.textPrimary,
+        shape = RoundedCornerShape(topStart = Radius.card, topEnd = Radius.card),
+        scrimColor = Color.Black.copy(alpha = 0.32f),
         content = content,
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SheetItem(
-    @DrawableRes icon: Int,
-    label: String,
-    onClick: () -> Unit,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
-    trailing: String? = null,
-) {
-    val press = remember { MutableInteractionSource() }
-    val corner = morphCorner(press, rest = 12.dp, pressed = 20.dp)
+fun SheetItem(@DrawableRes icon: Int, label: String, onClick: () -> Unit, tint: Color = Rosto.colors.textPrimary, trailing: String? = null) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Space.x3, vertical = 2.dp)
-            .clip(RoundedCornerShape(corner))
-            .clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = Space.x3),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = Space.x6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconPill(icon, size = 40.dp, tint = tint)
+        // Menu item anatomy: a plain 24 dp leading icon in on-surface-variant (an action's own colour,
+        // like danger, is kept), no container behind it.
+        val c = Rosto.colors
+        RIcon(icon, null, tint = if (tint == c.textPrimary) c.textSecondary else tint, size = 24.dp)
         Spacer(Modifier.width(Space.x4))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLargeEmphasized,
-            color = tint,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (trailing != null) {
-            Text(trailing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
-        }
+        Text(label, style = Rosto.type.bodyStrong, color = tint, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (trailing != null) Text(trailing, style = Rosto.type.label, color = Rosto.colors.textMuted)
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RostoAlert(
     title: String,
@@ -690,30 +589,23 @@ fun RostoAlert(
     destructive: Boolean = false,
     content: (@Composable () -> Unit)? = null,
 ) {
+    val c = Rosto.colors
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = MaterialTheme.shapes.extraLarge,
-        title = { Text(title, style = MaterialTheme.typography.headlineSmallEmphasized) },
-        text = content ?: text?.let { { Text(it, style = MaterialTheme.typography.bodyMedium) } },
+        containerColor = c.card,
+        titleContentColor = c.textPrimary,
+        textContentColor = c.textSecondary,
+        shape = RoundedCornerShape(Radius.card),
+        title = { Text(title, style = Rosto.type.heading) },
+        text = if (content != null) content else if (text != null) ({ Text(text, style = Rosto.type.body) }) else null,
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(
-                    text = confirmLabel,
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                    color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                )
+                Text(confirmLabel, style = Rosto.type.bodyStrong, color = if (destructive) c.danger else c.textPrimary)
             }
         },
-        dismissButton = dismissLabel?.let {
-            {
-                TextButton(onClick = onDismiss) {
-                    Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        },
+        dismissButton = if (dismissLabel != null) ({
+            TextButton(onClick = onDismiss) { Text(dismissLabel, style = Rosto.type.bodyStrong, color = c.textSecondary) }
+        }) else null,
     )
 }
 
@@ -726,10 +618,10 @@ fun formatDuration(ms: Long): String {
 }
 
 /**
- * Slider M3 Expressive sans sizeIn/heightIn forcé (le Slider gère nativement sa cible tactile).
- * Inclut [stateDescriptionText] pour l'annonce A11Y TalkBack.
+ * The app's one slider, Material 3 Expressive style: a thick rounded track split by a tall handle with
+ * a small gap on each side. Used for every slider, the player's seek bar included.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun RostoSlider(
     value: Float,
@@ -739,19 +631,14 @@ fun RostoSlider(
     steps: Int = 0,
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
-    accent: Color = MaterialTheme.colorScheme.primary,
-    stateDescriptionText: String? = null,
+    accent: Color = Rosto.colors.accent,
 ) {
-    val active = if (enabled) accent else MaterialTheme.colorScheme.outline
-    val inactive = MaterialTheme.colorScheme.surfaceContainerHigh
-    Slider(
+    val c = Rosto.colors
+    val active = if (enabled) accent else c.textMuted
+    androidx.compose.material3.Slider(
         value = value,
         onValueChange = onValueChange,
-        modifier = if (stateDescriptionText != null) {
-            modifier.semantics { stateDescription = stateDescriptionText }
-        } else {
-            modifier
-        },
+        modifier = modifier,
         enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         steps = steps,
@@ -760,233 +647,225 @@ fun RostoSlider(
         track = { state ->
             val span = (state.valueRange.endInclusive - state.valueRange.start).takeIf { it > 0f } ?: 1f
             val fraction = ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
-            Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(16.dp)) {
                 val h = size.height
                 val gap = 10.dp.toPx()
                 val x = size.width * fraction
-                val r = CornerRadius(h / 2, h / 2)
-                val inner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                val r = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
+                val inner = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
                 val activeEnd = (x - gap).coerceAtLeast(0f)
                 val inactiveStart = (x + gap).coerceAtMost(size.width)
                 if (activeEnd > 0f) drawPath(
-                    Path().apply {
-                        addRoundRect(RoundRect(0f, 0f, activeEnd, h, r, inner, inner, r))
-                    },
-                    active,
+                    androidx.compose.ui.graphics.Path().apply {
+                        addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, activeEnd, h, r, inner, inner, r))
+                    }, active,
                 )
                 if (inactiveStart < size.width) drawPath(
-                    Path().apply {
-                        addRoundRect(RoundRect(inactiveStart, 0f, size.width, h, inner, r, r, inner))
-                    },
-                    inactive,
+                    androidx.compose.ui.graphics.Path().apply {
+                        addRoundRect(androidx.compose.ui.geometry.RoundRect(inactiveStart, 0f, size.width, h, inner, r, r, inner))
+                    }, c.surfaceAlt,
                 )
             }
         },
     )
 }
 
-val LocalSongQuality = staticCompositionLocalOf<Map<Long, SongQuality>> { emptyMap() }
+/** Codec and bit depth per song id, given by the app (empty in previews). */
+val LocalSongQuality = androidx.compose.runtime.staticCompositionLocalOf<Map<Long, com.rostomusic.app.data.db.SongQuality>> { emptyMap() }
 
-private val ADDED_FORMAT = SimpleDateFormat("d MMM yyyy", Locale.FRANCE)
+private val ADDED_FORMAT = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.FRANCE)
 
+/** Quality label of a song: "16-bit", "EAC3" or "M4A 150 kbps". Known at once from the file, refined when read. */
 @Composable
 fun songQuality(song: Song): String {
     val q = LocalSongQuality.current[song.id]
-    return remember(song, q) { AudioQuality.label(song.path, q?.codecMime.orEmpty(), q?.bitDepth ?: 0, song.bitrate) }
+    return remember(song, q) { com.rostomusic.app.domain.AudioQuality.label(song.path, q?.codecMime.orEmpty(), q?.bitDepth ?: 0, song.bitrate) }
 }
 
 @Composable
-fun addedDate(song: Song): String = remember(song.dateAdded) { if (song.dateAdded > 0) ADDED_FORMAT.format(Date(song.dateAdded)) else "" }
+fun addedDate(song: Song): String = remember(song.dateAdded) { if (song.dateAdded > 0) ADDED_FORMAT.format(java.util.Date(song.dateAdded)) else "" }
 
+/** Small tag for a technical value, the same height everywhere (20 dp). */
 @Composable
 fun QualityTag(text: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .height(20.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = Space.x2),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+    val c = Rosto.colors
+    Box(modifier.height(20.dp).clip(CircleShape).background(c.surfaceAlt).padding(horizontal = Space.x2), contentAlignment = Alignment.Center) {
+        Text(text, style = Rosto.type.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.textSecondary, maxLines = 1)
     }
 }
 
+/**
+ * False inside a list whose songs all share one quality: the rows then leave it out, since the same
+ * "MP3 320 kbps" on every line tells nothing (it stays on the song's info page and in the player).
+ */
+val LocalQualityVaries = androidx.compose.runtime.compositionLocalOf { true }
+
+/** True when the songs of [list] do not all share one quality. */
+@Composable
+fun qualityVaries(list: List<Song>): Boolean {
+    val known = LocalSongQuality.current
+    return remember(list, known) {
+        list.asSequence().map { s ->
+            val q = known[s.id]
+            com.rostomusic.app.domain.AudioQuality.label(s.path, q?.codecMime.orEmpty(), q?.bitDepth ?: 0, s.bitrate)
+        }.distinct().take(2).count() > 1
+    }
+}
+
+/** The quality of a song in a list (format, bitrate): quiet caption text, no container. */
+@Composable
+fun QualityText(text: String, color: Color, modifier: Modifier = Modifier) {
+    if (text.isEmpty() || !LocalQualityVaries.current) return
+    Text(text, style = Rosto.type.caption, color = color, maxLines = 1, modifier = modifier)
+}
+
+/** True when the system text is so large (130 % and up) that a row moves its quality under the subtitle. */
+@Composable
+fun largeText(): Boolean = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+
+/** Information pill of the pages and the player (32 dp, fully rounded). */
 @Composable
 fun InfoChip(text: String, modifier: Modifier = Modifier, container: Color? = null, content: Color? = null) {
-    Box(
-        modifier
-            .height(32.dp)
-            .clip(CircleShape)
-            .background(container ?: MaterialTheme.colorScheme.surfaceContainer)
-            .padding(horizontal = Space.x3),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = content ?: MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    val c = Rosto.colors
+    Box(modifier.height(32.dp).clip(CircleShape).background(container ?: c.card).padding(horizontal = Space.x3), contentAlignment = Alignment.Center) {
+        Text(text, style = Rosto.type.label, color = content ?: c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/** The Dolby double-D mark and the format name, e.g. "Dolby Atmos", shaped like [InfoChip]. */
 @Composable
 fun DolbyBadge(label: String, modifier: Modifier = Modifier, container: Color? = null, small: Boolean = false) {
+    val c = Rosto.colors
     val rest = label.removePrefix("Dolby").trim()
-    val bg = container ?: if (small) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
     Row(
-        modifier
-            .height(if (small) 24.dp else 32.dp)
-            .clip(CircleShape)
-            .background(bg)
+        modifier.height(if (small) 24.dp else 32.dp).clip(CircleShape).background(container ?: if (small) c.surfaceAlt else c.card)
             .padding(horizontal = if (small) Space.x2 + 2.dp else Space.x3)
             .semantics(mergeDescendants = true) { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_dolby), null, Modifier.width(18.dp).height(12.dp), MaterialTheme.colorScheme.onSurface)
+        Icon(painterResource(R.drawable.ic_dolby), null, Modifier.width(18.dp).height(12.dp), c.textPrimary)
         Text(
-            text = buildAnnotatedString {
-                pushStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface))
+            androidx.compose.ui.text.buildAnnotatedString {
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, color = c.textPrimary))
                 append("Dolby")
                 pop()
                 if (rest.isNotEmpty()) append(" $rest")
             },
-            style = if (small) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            style = if (small) Rosto.type.caption else Rosto.type.label, color = c.textSecondary, maxLines = 1,
         )
     }
 }
 
+/** The playing song, so every list can highlight it. */
 data class NowPlaying(val songId: Long? = null, val playing: Boolean = false)
-val LocalNowPlaying = compositionLocalOf { NowPlaying() }
+val LocalNowPlaying = androidx.compose.runtime.compositionLocalOf { NowPlaying() }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** "E" for explicit lyrics, as on streaming apps. */
 @Composable
 fun ExplicitBadge(modifier: Modifier = Modifier) {
+    val c = Rosto.colors
     Box(
-        modifier
-            .size(18.dp)
-            .clip(MaterialTheme.shapes.extraSmall)
-            .background(MaterialTheme.colorScheme.onSurfaceVariant)
-            .semantics { contentDescription = "Explicite" },
+        modifier.size(18.dp).clip(RoundedCornerShape(Radius.image)).background(c.textSecondary).semantics { contentDescription = "Explicite" },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "E",
-            style = MaterialTheme.typography.labelSmallEmphasized,
-            color = MaterialTheme.colorScheme.surface,
-        )
+        Text("E", style = Rosto.type.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, lineHeight = 12.sp), color = c.background)
     }
 }
 
+/** Dark veil with the moving bars over a cover whose song is playing. */
 @Composable
 fun NowPlayingOverlay(playing: Boolean, modifier: Modifier = Modifier) {
-    Box(modifier.background(MaterialTheme.colorScheme.scrim.copy(alpha = Alpha.SCRIM)), contentAlignment = Alignment.Center) {
-        EqualizerBars(playing, color = MaterialTheme.colorScheme.onPrimary)
+    Box(modifier.background(Color.Black.copy(alpha = Alpha.SCRIM)), contentAlignment = Alignment.Center) {
+        EqualizerBars(playing, color = Color.White)
     }
 }
 
+/** Remembers whether a list already played its entrance, so rows coming back into view never animate again. */
 class StaggerState(seen: Boolean) {
     var done = seen
 }
 
+/** Remembered with the screen, so coming back to it (Back) shows the list at once, without the entrance. */
 @Composable
 fun rememberStagger(): StaggerState {
-    var seen by rememberSaveable { mutableStateOf(false) }
+    var seen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val state = remember { StaggerState(seen) }
-    LaunchedEffect(Unit) {
-        delay(600)
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(600)
         state.done = true
         seen = true
     }
     return state
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * Entrance of the first ten rows the first time a list opens: fade and 28 dp rise, 45 ms apart,
+ * on the slow spatial spring of the motion scheme. With animations off in Android, only the fade stays.
+ */
 fun Modifier.stagger(state: StaggerState, index: Int): Modifier = composed {
     if (state.done || index >= 10) return@composed this
     val reduce = LocalReduceMotion.current
-    val progress = remember { Animatable(0f) }
-    val damping = 0.8f
-    LaunchedEffect(Unit) {
-        delay(index * 30L)
-        progress.animateTo(1f, spring(dampingRatio = damping))
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(index * 45L)
+        progress.animateTo(1f, spec)
     }
     this.graphicsLayer {
-        alpha = progress.value
-        if (!reduce) translationY = (1f - progress.value) * 8.dp.toPx()
+        // The spring overshoots a little: the rise bounces, the fade stays within 0..1.
+        alpha = progress.value.coerceIn(0f, 1f)
+        if (!reduce) translationY = (1f - progress.value) * 28.dp.toPx()
     }
 }
 
-val EaseOutStrong = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+/** Strong ease-out (cubic-bezier 0.23, 1, 0.32, 1): instant response, soft landing. */
+val EaseOutStrong = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Material 3 Expressive "cookie" outline (nine rounded bumps), for artist photos and empty states. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun cookie9(): Shape = MaterialShapes.Cookie9Sided.toShape()
+fun cookie9(): androidx.compose.ui.graphics.Shape = androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Expressive wavy "loading" shape that morphs between outlines; one indicator for every wait. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RostoLoading(modifier: Modifier = Modifier) {
-    LoadingIndicator(modifier.size(48.dp), color = MaterialTheme.colorScheme.primary)
+    val c = Rosto.colors
+    androidx.compose.material3.LoadingIndicator(modifier.size(48.dp), color = c.accent)
 }
 
+/** Expressive switch: the thumb carries a check mark while on. Same parameters as Material's Switch. */
 @Composable
 fun RostoSwitch(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    colors: SwitchColors = SwitchDefaults.colors(),
+    colors: androidx.compose.material3.SwitchColors = androidx.compose.material3.SwitchDefaults.colors(),
 ) {
-    Switch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        modifier = modifier,
-        enabled = enabled,
-        colors = colors,
+    androidx.compose.material3.Switch(
+        checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled, colors = colors,
         thumbContent = if (checked) ({
-            Icon(
-                painterResource(R.drawable.ic_check),
-                contentDescription = null,
-                modifier = Modifier.size(SwitchDefaults.IconSize),
-                tint = MaterialTheme.colorScheme.primary,
-            )
+            Icon(painterResource(R.drawable.ic_check), null, Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize), Rosto.colors.accentText)
         }) else null,
     )
 }
 
+/** Icon on a small tonal rounded tile: the Expressive way to anchor a row. */
 @Composable
-fun IconPill(
-    @DrawableRes icon: Int,
-    modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) {
+fun IconPill(@DrawableRes icon: Int, modifier: Modifier = Modifier, size: Dp = 40.dp, tint: Color = Rosto.colors.textSecondary) {
     Box(
-        modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.36f))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier.size(size).clip(RoundedCornerShape(size * 0.36f)).background(Rosto.colors.surfaceAlt),
         contentAlignment = Alignment.Center,
-    ) {
-        val resolvedTint = if (tint == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.onSurfaceVariant else tint
-        RIcon(icon, null, tint = resolvedTint, size = size * 0.55f)
-    }
+    ) { RIcon(icon, null, tint = if (tint == Rosto.colors.textPrimary) Rosto.colors.textSecondary else tint, size = size * 0.55f) }
 }
 
+/** Grouped rows: big rounded outer ends, rows separated by a thin gap of the page tone. */
 @Composable
 fun RostoGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.clip(MaterialTheme.shapes.extraLarge).background(MaterialTheme.colorScheme.background),
+        modifier.clip(RoundedCornerShape(Radius.card)).background(Rosto.colors.surfaceAlt),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         content = content,
     )

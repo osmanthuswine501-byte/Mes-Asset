@@ -1,11 +1,7 @@
 package com.rostomusic.app.ui.library
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.rostomusic.app.core.design.morphCorner
-import com.rostomusic.app.core.design.pressScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,15 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.rostomusic.app.core.design.RostoSwitch
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -58,94 +45,40 @@ import com.rostomusic.app.ui.equalizer.switchColors
  * The bar above the Albums and Morceaux lists: the sort criterion and its direction (opens the sort
  * sheet), shuffle, and, for albums, the list / grid switch. All pills are 44 dp, fully rounded.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SortBar(label: String, descending: Boolean, onSort: () -> Unit, onShuffle: () -> Unit, grid: Boolean? = null, onGrid: (Boolean) -> Unit = {}) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.x2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val c = Rosto.colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.x2), verticalAlignment = Alignment.CenterVertically) {
         val sortLabel = stringResource(R.string.sort_by_value, label)
-        FilterChip(
-            selected = false,
-            onClick = onSort,
-            label = {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            trailingIcon = {
-                RIcon(
-                    id = R.drawable.ic_arrow_up,
-                    contentDescription = null,
-                    modifier = Modifier.rotate(if (descending) 180f else 0f),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    size = 18.dp,
-                )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                labelColor = MaterialTheme.colorScheme.onSurface,
-            ),
-            border = null,
-            modifier = Modifier.semantics { contentDescription = sortLabel },
-        )
-        Spacer(Modifier.weight(1f))
-        val shuffleDesc = stringResource(R.string.shuffle)
-        FilledTonalIconButton(
-            onClick = onShuffle,
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            ),
-            modifier = Modifier.semantics { contentDescription = shuffleDesc },
+        Row(
+            Modifier.height(44.dp).clip(CircleShape).background(c.card).clickable(role = Role.Button, onClick = onSort)
+                .semantics { contentDescription = sortLabel }.padding(horizontal = Space.x4),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            RIcon(
-                id = R.drawable.ic_shuffle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                size = 20.dp,
-            )
+            Text(label, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1)
+            RIcon(R.drawable.ic_arrow_up, null, Modifier.rotate(if (descending) 180f else 0f), tint = c.textPrimary, size = 18.dp)
         }
+        Spacer(Modifier.weight(1f))
+        IconBtn(R.drawable.ic_shuffle, stringResource(R.string.shuffle), onShuffle, tint = c.textPrimary, container = c.card, size = 44.dp, iconSize = 22.dp)
         if (grid != null) {
             Spacer(Modifier.width(Space.x2))
-            val listDesc = stringResource(R.string.view_list)
-            val gridDesc = stringResource(R.string.view_grid)
-            SingleChoiceSegmentedButtonRow {
-                SegmentedButton(
-                    selected = !grid,
-                    onClick = { onGrid(false) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = {},
-                    modifier = Modifier.semantics { contentDescription = listDesc },
-                ) {
-                    RIcon(
-                        id = R.drawable.ic_list,
-                        contentDescription = null,
-                        tint = if (!grid) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        size = 18.dp,
-                    )
-                }
-                SegmentedButton(
-                    selected = grid,
-                    onClick = { onGrid(true) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = {},
-                    modifier = Modifier.semantics { contentDescription = gridDesc },
-                ) {
-                    RIcon(
-                        id = R.drawable.ic_layout_grid,
-                        contentDescription = null,
-                        tint = if (grid) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        size = 18.dp,
-                    )
-                }
+            Row(Modifier.height(44.dp).clip(CircleShape).background(c.card).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                ToggleHalf(R.drawable.ic_list, stringResource(R.string.view_list), !grid) { onGrid(false) }
+                ToggleHalf(R.drawable.ic_layout_grid, stringResource(R.string.view_grid), grid) { onGrid(true) }
             }
         }
     }
+}
+
+@Composable
+private fun ToggleHalf(icon: Int, label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = Rosto.colors
+    Box(
+        Modifier.width(48.dp).height(38.dp).clip(CircleShape).background(if (selected) c.surfaceAlt else c.card)
+            .clickable(role = Role.RadioButton, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { RIcon(icon, null, tint = c.textPrimary, size = 20.dp) }
 }
 
 /** "Trier par": direction, an on/off option, the criteria, and the genre filter. */
@@ -180,7 +113,7 @@ fun SortSheet(
             }
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.tile)).background(c.background)
-                    .padding(Space.x4),
+                    .clickable(role = Role.Switch) { onSwitch(!switchOn) }.padding(Space.x4),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -194,7 +127,7 @@ fun SortSheet(
                 Text(stringResource(R.string.tab_genres), style = Rosto.type.label, color = c.textMuted, modifier = Modifier.padding(start = Space.x1))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.x2), contentPadding = PaddingValues(horizontal = Space.x1)) {
                     item { Pill(stringResource(R.string.genre_all), genre == null, { onGenre(null) }, container = c.background) }
-                    items(genres) { g -> Pill(g, genre == g, { onGenre(g) }, container = c.background) }
+                    items(genres, key = { it }) { g -> Pill(g, genre == g, { onGenre(g) }, container = c.background) }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(Space.x1)) {

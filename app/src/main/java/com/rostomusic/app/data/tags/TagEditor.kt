@@ -384,7 +384,43 @@ class TagEditor @Inject constructor(@ApplicationContext private val context: Con
         withAudioFile(song) { af -> runCatching { af.tag?.firstArtwork?.binaryData }.getOrNull() }
     }
 
+    /** The given fields as the file has them ("" when absent), and the width of its embedded cover (0 when none). */
+    suspend fun readFields(song: Song, keys: List<FieldKey>): Pair<Map<FieldKey, String>, Int> = withContext(Dispatchers.IO) {
+        withAudioFile(song) { af ->
+            val tag = af.tag
+            val values = keys.associateWith { k -> runCatching { tag?.getFirst(k).orEmpty().trim() }.getOrDefault("") }
+            val width = runCatching { tag?.firstArtwork?.binaryData?.let { b -> artworkInfo(b)?.width } }.getOrNull() ?: 0
+            values to width
+        } ?: (keys.associateWith { "" } to 0)
+    }
+
+    /** The recording's ISRC and the release's UPC (barcode) from the file's tags, empty when absent. */
+    suspend fun readIds(song: Song): Pair<String, String> = withContext(Dispatchers.IO) {
+        withAudioFile(song) { af ->
+            val tag = af.tag
+            fun f(key: FieldKey) = runCatching { tag?.getFirst(key).orEmpty().trim() }.getOrDefault("")
+            f(FieldKey.ISRC) to f(FieldKey.BARCODE).ifEmpty { runCatching { tag?.getFirst("UPC").orEmpty().trim() }.getOrDefault("") }
+        } ?: ("" to "")
+    }
+
+    /**
+     * Writes only the given fields (a blank value removes the field), plus the cover and the lyrics
+     * when given; every other tag of the file is left as it is.
+     */
+    suspend fun writeFields(song: Song, fields: Map<FieldKey, String>, cover: CoverChange = CoverChange.Keep, lyrics: String? = null): Result<Unit> = withContext(Dispatchers.IO) {
+        val tmp = File(context.cacheDir, "fill_${song.id}.${song.extension.ifEmpty { "mp3" }}")
+        runCatching {
+            context.contentResolver.openInputStream(song.uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                ?: error("unreadable")
+            TagFill.applyFields(tmp, fields, cover, lyrics)
+            context.contentResolver.openOutputStream(song.uri, "wt")?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                ?: error("unwritable")
+            rescanFile(song.path)
+        }.also { tmp.delete() }
+    }
+
     /** Android 11+ asks the user to allow the change; older versions rely on the storage permission. */
+
     fun writeRequest(songs: List<Song>): IntentSender? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             MediaStore.createWriteRequest(context.contentResolver, songs.map { it.uri }).intentSender
@@ -471,5 +507,34 @@ class TagEditor @Inject constructor(@ApplicationContext private val context: Con
             "REPLAYGAIN_ALBUM_GAIN" to "ReplayGain album", "REPLAYGAIN_ALBUM_PEAK" to "Crête album",
             "COMPATIBLE_BRANDS" to "Marques compatibles", "MAJOR_BRAND" to "Marque principale", "MINOR_VERSION" to "Version mineure",
         )
+    }
+}
+
+/** The file part of [TagEditor.writeFields], kept apart so it can be tested on real audio files. */
+internal object TagFill {
+    /** Sets the given fields on [file] (blank removes), the cover and lyrics when given; other tags stay. */
+    fun applyFields(file: File, fields: Map<FieldKey, String>, cover: CoverChange, lyrics: String?) {
+        val af = AudioFileIO.read(file)
+        val tag = af.tagOrCreateAndSetDefault
+        for ((key, value) in fields) {
+            runCatching { if (value.isBlank()) tag.deleteField(key) else tag.setField(key, value.trim()) }
+        }
+        if (lyrics != null) runCatching { tag.setField(FieldKey.LYRICS, lyrics) }
+        if (cover is CoverChange.Set) {
+            tag.deleteArtworkField()
+            if (tag is org.jaudiotagger.tag.flac.FlacTag) {
+                // On Android, jaudiotagger cannot read image sizes itself for FLAC: give them directly.
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                runCatching { android.graphics.BitmapFactory.decodeByteArray(cover.bytes, 0, cover.bytes.size, o) }
+                tag.setField(tag.createArtworkField(cover.bytes, 3, cover.mime, "", o.outWidth.coerceAtLeast(0), o.outHeight.coerceAtLeast(0), 24, 0))
+            } else {
+                val art = ArtworkFactory.getNew()
+                art.binaryData = cover.bytes
+                art.mimeType = cover.mime
+                art.pictureType = 3
+                tag.setField(art)
+            }
+        }
+        af.commit()
     }
 }

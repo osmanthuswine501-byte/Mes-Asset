@@ -45,7 +45,7 @@ object LrcParser {
                 while (idx < line.length && line[idx] == ' ') idx++
             }
             val first = times.first()
-            val (plain, words) = parseWords(line.substring(idx), first)
+            val (plain, words) = parseWords(stripVoice(line.substring(idx)), first)
             for (t in times) {
                 val shifted = if (t == first) words else words.map { it.copy(timeMs = it.timeMs - first + t) }
                 out += LyricLine(t, plain, shifted)
@@ -71,13 +71,17 @@ object LrcParser {
                 if (!lastBlank) lines += LyricLine(-1, "")
                 lastBlank = true
             } else {
-                lines += LyricLine(-1, t)
+                lines += LyricLine(-1, stripVoice(t))
                 lastBlank = false
             }
         }
         while (lines.isNotEmpty() && lines.last().text.isEmpty()) lines.removeAt(lines.size - 1)
         return Lyrics(lines, synced = false)
     }
+
+    /** Voice markers of multi-singer lyrics ("v1:", "v2:") are not sung: they are dropped. */
+    private val voiceTag = Regex("""^\s*v\d{1,2}\s*:\s*""", RegexOption.IGNORE_CASE)
+    private fun stripVoice(text: String) = text.replaceFirst(voiceTag, "")
 
     private fun parseWords(rest: String, lineTime: Long): Pair<String, List<LyricWord>> {
         val matches = wordTag.findAll(rest).toList()
@@ -88,7 +92,8 @@ object LrcParser {
         for ((i, m) in matches.withIndex()) {
             val end = if (i + 1 < matches.size) matches[i + 1].range.first else rest.length
             val seg = rest.substring(m.range.last + 1, end)
-            if (seg.isNotBlank()) words += LyricWord(toMs(m), seg)
+            val text = if (words.isEmpty()) stripVoice(seg) else seg
+            if (text.isNotBlank()) words += LyricWord(toMs(m), text)
         }
         val plain = words.joinToString("") { it.text }.replace(Regex("\\s+"), " ").trim()
         return plain to words

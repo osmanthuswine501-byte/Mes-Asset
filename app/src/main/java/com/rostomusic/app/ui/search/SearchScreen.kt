@@ -1,5 +1,7 @@
 package com.rostomusic.app.ui.search
 
+import com.rostomusic.app.core.design.formatDuration
+import com.rostomusic.app.ui.go
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +55,6 @@ import com.rostomusic.app.core.design.Radius
 import com.rostomusic.app.core.design.Rosto
 import com.rostomusic.app.core.design.ScreenTitle
 import com.rostomusic.app.core.design.SectionHeader
-import com.rostomusic.app.core.design.SongRow
 import com.rostomusic.app.core.design.Space
 import com.rostomusic.app.core.design.songSubtitle
 import com.rostomusic.app.data.db.RostoDatabase
@@ -155,7 +156,7 @@ fun SearchScreen(nav: NavController) {
         ScreenTitle(stringResource(R.string.nav_search), Modifier.padding(start = Space.screen, top = Space.x3, end = Space.screen))
         Spacer(Modifier.height(Space.x3))
         Row(
-            Modifier.padding(horizontal = Space.screen).fillMaxWidth().height(56.dp).clip(CircleShape).background(c.surfaceContainerHigh).padding(start = Space.x4, end = Space.x1),
+            Modifier.padding(horizontal = Space.screen).fillMaxWidth().height(52.dp).clip(CircleShape).background(c.card).padding(start = Space.x4, end = Space.x1),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RIcon(R.drawable.ic_search, null, tint = c.textMuted, size = 20.dp)
@@ -183,7 +184,7 @@ fun SearchScreen(nav: NavController) {
             } else {
                 SectionHeader(stringResource(R.string.search_recent))
                 LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
-                    items(settings.searchHistory) { past ->
+                    items(settings.searchHistory, key = { it }) { past ->
                         Row(
                             Modifier.fillMaxWidth().clickable { vm.query.value = past }.heightIn(min = Space.touch).padding(horizontal = Space.screen),
                             verticalAlignment = Alignment.CenterVertically,
@@ -216,7 +217,7 @@ fun SearchScreen(nav: NavController) {
                         items(results.artists, key = { it.name }) { a ->
                             MediaTile(a.albumId, a.name, a.name, "", onClick = {
                                 vm.remember()
-                                nav.navigate(Routes.collection(CollectionType.ARTIST, a.name))
+                                nav.go(Routes.collection(CollectionType.ARTIST, a.name))
                             }, width = 88.dp, circle = true, sharedKey = com.rostomusic.app.core.design.coverKey(CollectionType.ARTIST, a.name))
                         }
                     }
@@ -230,7 +231,7 @@ fun SearchScreen(nav: NavController) {
                         items(results.albums, key = { it.id }) { a ->
                             MediaTile(a.id, a.title, a.title.ifEmpty { stringResource(R.string.unknown_album) }, a.artist.ifEmpty { unknownArtist }, onClick = {
                                 vm.remember()
-                                nav.navigate(Routes.collection(CollectionType.ALBUM, a.id.toString()))
+                                nav.go(Routes.collection(CollectionType.ALBUM, a.id.toString()))
                             }, width = 120.dp, sharedKey = com.rostomusic.app.core.design.coverKey(CollectionType.ALBUM, a.id.toString()))
                         }
                     }
@@ -243,7 +244,7 @@ fun SearchScreen(nav: NavController) {
                     Row(
                         Modifier.fillMaxWidth().clickable {
                             vm.remember()
-                            nav.navigate(Routes.collection(CollectionType.PLAYLIST, p.id.toString()))
+                            nav.go(Routes.collection(CollectionType.PLAYLIST, p.id.toString()))
                         }.heightIn(min = 56.dp).padding(horizontal = Space.screen),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -261,23 +262,24 @@ fun SearchScreen(nav: NavController) {
             if (results.songs.isNotEmpty()) {
                 item { SectionHeader(stringResource(R.string.tab_songs), onAddAll = { app.enqueue(results.songs) }) }
                 itemsIndexed(results.songs, key = { _, s -> "s${s.id}" }) { i, s ->
-                    SongRow(
-                        s, songSubtitle(s, settings.rowSubtitle),
-                        onClick = { vm.remember(); app.play(results.songs, i) },
+                    com.rostomusic.app.ui.library.LibrarySongCard(
+                        s, first = i == 0, last = i == results.songs.lastIndex,
                         isCurrent = state.song?.id == s.id, isPlaying = state.isPlaying,
-                        onAdd = { app.enqueue(listOf(s)) },
-                        onMore = { app.songMenu.value = SongMenu(s) },
+                        onClick = { vm.remember(); app.play(results.songs, i) }, onPlay = { vm.remember(); app.play(results.songs, i) },
+                        onMenu = { app.songMenu.value = SongMenu(s) },
+                        modifier = Modifier.padding(bottom = 2.dp), showDate = false, detail = formatDuration(s.duration),
                     )
                 }
             }
             if (results.lyricMatches.isNotEmpty()) {
                 item { SectionHeader(stringResource(R.string.search_in_lyrics)) }
                 itemsIndexed(results.lyricMatches, key = { _, s -> "l${s.id}" }) { i, s ->
-                    SongRow(
-                        s, songSubtitle(s, settings.rowSubtitle),
-                        onClick = { vm.remember(); app.play(results.lyricMatches, i) },
+                    com.rostomusic.app.ui.library.LibrarySongCard(
+                        s, first = i == 0, last = i == results.lyricMatches.lastIndex,
                         isCurrent = state.song?.id == s.id, isPlaying = state.isPlaying,
-                        onMore = { app.songMenu.value = SongMenu(s) },
+                        onClick = { vm.remember(); app.play(results.lyricMatches, i) }, onPlay = { vm.remember(); app.play(results.lyricMatches, i) },
+                        onMenu = { app.songMenu.value = SongMenu(s) },
+                        modifier = Modifier.padding(bottom = 2.dp), showDate = false, detail = formatDuration(s.duration),
                     )
                 }
             }

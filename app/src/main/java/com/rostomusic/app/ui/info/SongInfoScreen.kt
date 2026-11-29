@@ -1,5 +1,6 @@
 package com.rostomusic.app.ui.info
 
+import com.rostomusic.app.ui.go
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import com.rostomusic.app.core.design.RIcon
 import com.rostomusic.app.domain.ReleaseInfo
 import androidx.compose.foundation.layout.Arrangement
@@ -200,22 +202,34 @@ fun SongInfoScreen(nav: NavController) {
         } else legacyPermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
     }
 
-    // Read-only page: the cover at the top fades into its own colour, which covers the page.
-    val tone = rememberCoverTone(if (editing) null else s.artUri, c.background)
-    val toneOwner = remember { Any() }
-    val leaving = com.rostomusic.app.core.design.LocalNavScope.current?.transition?.targetState == androidx.compose.animation.EnterExitState.PostExit
-    LaunchedEffect(tone, editing, leaving) { if (editing || leaving) app.clearPageTone(toneOwner) else app.setPageTone(toneOwner, tone) }
-    DisposableEffect(Unit) { onDispose { app.clearPageTone(toneOwner) } }
-    ToneScope(if (editing) c.background else tone) {
+    // The page keeps the app's own colours, edge to edge (no band under the status bar).
+    ToneScope(c.background) {
     Column(Modifier.fillMaxSize().background(Rosto.colors.background).imePadding()) {
         TopBar(stringResource(if (editing) R.string.edit_tags else R.string.song_info), onBack = { if (editing) editing = false else nav.popBackStack() }) {
             if (!editing) {
-                IconBtn(R.drawable.ic_pencil, stringResource(R.string.edit_tags), {
-                    val d = details?.tags
-                    fields = d ?: TagFields(title = s.title, artist = s.artist, album = s.album, albumArtist = s.albumArtist, genre = s.genre, composer = s.composer)
-                    cover = CoverChange.Keep
-                    editing = true
-                })
+                // The pencil opens both ways to change the tags: by hand, or from Apple Music.
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconBtn(R.drawable.ic_pencil, stringResource(R.string.edit_tags), { menu = true })
+                    androidx.compose.material3.DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            { Text(stringResource(R.string.edit_tags)) },
+                            {
+                                menu = false
+                                val d = details?.tags
+                                fields = d ?: TagFields(title = s.title, artist = s.artist, album = s.album, albumArtist = s.albumArtist, genre = s.genre, composer = s.composer)
+                                cover = CoverChange.Keep
+                                editing = true
+                            },
+                            leadingIcon = { RIcon(R.drawable.ic_pencil, null, size = 20.dp) },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            { Text(stringResource(R.string.fill_title)) },
+                            { menu = false; nav.go(com.rostomusic.app.ui.Routes.fill("song", s.id)) },
+                            leadingIcon = { RIcon(R.drawable.ic_cloud_download, null, size = 20.dp) },
+                        )
+                    }
+                }
             }
         }
         Column(
@@ -305,23 +319,21 @@ private fun InfoView(s: Song, d: AudioDetails?) {
     val dolby = ReleaseInfo.dolbyLabel(d?.codecMime)
     val isEp = ReleaseInfo.isEp(s.album, d?.releaseTypes.orEmpty())
 
-    // Full-width cover fading into the page colour, then the name centred below it.
-    Box(
-        Modifier.layout { m, cons ->
-            val extra = Space.screen.roundToPx() * 2
-            val p = m.measure(cons.copy(minWidth = cons.maxWidth + extra, maxWidth = cons.maxWidth + extra))
-            layout(cons.maxWidth, p.height) { p.place(-extra / 2, 0) }
-        }.height(300.dp),
-    ) {
-        CoverArt(s, Modifier.fillMaxSize(), radius = 0.dp)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 0.85f to c.background.copy(alpha = 0.85f), 1f to c.background)))
-    }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
-        Text(s.title, style = Rosto.type.title, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start)
-        Text(
-            listOfNotNull(s.artist.ifEmpty { stringResource(R.string.unknown_artist) }, year).joinToString(" · "),
-            style = Rosto.type.body, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+    // Cover beside the name, then where the song sits on its record.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CoverArt(s, Modifier.size(88.dp), radius = 20.dp)
+        Spacer(Modifier.width(Space.x4))
+        Column(Modifier.weight(1f)) {
+            Text(s.title, style = Rosto.type.title, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(s.artist.ifEmpty { stringResource(R.string.unknown_artist) }, style = Rosto.type.body, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val track = (t?.track?.ifEmpty { null } ?: s.track.takeIf { it > 0 }?.toString())?.split('/')
+            val disc = (t?.disc?.ifEmpty { null } ?: s.disc.takeIf { it > 0 }?.toString())?.split('/')
+            val place = listOfNotNull(
+                track?.let { if (it.size > 1 && it[1].isNotBlank()) stringResource(R.string.info_track_of, it[0], it[1]) else stringResource(R.string.info_track, it[0]) },
+                disc?.let { if (it.size > 1 && it[1].isNotBlank()) stringResource(R.string.info_disc_of, it[0], it[1]) else stringResource(R.string.info_disc, it[0]) },
+            ).joinToString(" · ")
+            if (place.isNotEmpty()) Text(place, style = Rosto.type.label, color = c.textMuted, maxLines = 1)
+        }
     }
     if (hiRes || s.isLossless || dolby != null || isEp) {
         FlowRow(
@@ -335,21 +347,44 @@ private fun InfoView(s: Song, d: AudioDetails?) {
         }
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
-        StatTile(d?.codec?.ifEmpty { null } ?: s.format, "", stringResource(R.string.info_codec), Modifier.weight(1f), accent = true)
-        StatTile(d?.sampleRate?.takeIf { it > 0 }?.let { khz(it) } ?: "—", "kHz", stringResource(R.string.info_frequency_short), Modifier.weight(1f))
-        StatTile(d?.bitsPerSample?.takeIf { it > 0 }?.toString() ?: "—", "bit", stringResource(R.string.info_depth_short), Modifier.weight(1f))
-        val ch = d?.channels ?: 0
-        StatTile(
-            ch.takeIf { it > 0 }?.toString() ?: "—", "ch",
-            when (ch) {
-                1 -> stringResource(R.string.channels_mono)
-                2 -> stringResource(R.string.channels_stereo)
-                0 -> stringResource(R.string.info_channels_short)
-                else -> stringResource(R.string.channels_value, ch)
-            },
-            Modifier.weight(1f),
-        )
+    InfoSection(stringResource(R.string.info_song)) {
+        InfoLine(Cell(stringResource(R.string.field_album), t?.album?.ifEmpty { null } ?: s.album))
+        InfoLine(Cell(stringResource(R.string.info_release_date), year))
+        InfoLine(Cell(stringResource(R.string.field_genre), t?.genre?.ifEmpty { null } ?: s.genre))
+        InfoLine(Cell(stringResource(R.string.info_play_count), s.playCount.toString(), mono = true))
+    }
+
+    // Technique: the six numbers people look for, two by two.
+    Text(stringResource(R.string.info_technical), style = Rosto.type.heading, color = c.textPrimary, modifier = Modifier.padding(start = Space.x1, top = Space.x2))
+    val kbps = (d?.bitrateKbps?.takeIf { it > 0 } ?: (s.bitrate / 1000)).takeIf { it > 0 }
+    listOf(
+        stringResource(R.string.info_format) to (d?.codec?.ifEmpty { null } ?: s.format),
+        stringResource(R.string.info_bitrate) to kbps?.let { "%,d kbps".format(java.util.Locale.FRANCE, it).replace('\u202F', ' ') },
+        stringResource(R.string.info_frequency_short) to d?.sampleRate?.takeIf { it > 0 }?.let { khz(it) + " kHz" },
+        stringResource(R.string.info_depth_short) to d?.bitsPerSample?.takeIf { it > 0 }?.let { stringResource(R.string.info_bits, it) },
+        stringResource(R.string.info_size) to Formatter.formatShortFileSize(context, s.size),
+        stringResource(R.string.info_duration) to formatDuration(s.duration),
+    ).chunked(2).forEach { pair ->
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
+            pair.forEach { (label, value) ->
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(c.card).padding(horizontal = Space.x4, vertical = Space.x3)) {
+                    Text(label, style = Rosto.type.caption, color = c.textSecondary, maxLines = 1)
+                    Text(dash(value), style = Rosto.type.title, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    // The folder the file lives in.
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.card).padding(horizontal = Space.x4, vertical = Space.x3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RIcon(R.drawable.ic_folder, null, tint = c.textSecondary, size = 22.dp)
+        Spacer(Modifier.width(Space.x3))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.info_folder), style = Rosto.type.caption, color = c.textSecondary)
+            Text(s.path.substringBeforeLast('/').removePrefix("/storage/emulated/0/"), style = Rosto.type.label, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 
     val ct = d?.container
@@ -437,28 +472,7 @@ private fun QualityPill(label: String, detail: String) {
     ) {
         RIcon(R.drawable.ic_gem, null, tint = c.textPrimary, size = 16.dp)
         Text(label, style = Rosto.type.bodyStrong, color = c.textPrimary)
-        Text(detail, style = Rosto.type.label.copy(fontFamily = FontFamily.Monospace), color = c.textSecondary)
-    }
-}
-
-@Composable
-private fun StatTile(value: String, unit: String, label: String, modifier: Modifier = Modifier, accent: Boolean = false) {
-    val c = Rosto.colors
-    BentoCard(modifier) {
-        Column(Modifier.padding(horizontal = Space.x3, vertical = Space.x4)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    value, style = Rosto.type.title, color = c.textPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                )
-                if (unit.isNotEmpty() && value != "—") {
-                    Spacer(Modifier.width(2.dp))
-                    Text(unit, style = Rosto.type.caption.copy(fontFamily = FontFamily.Monospace), color = c.textMuted, modifier = Modifier.padding(bottom = 3.dp))
-                }
-            }
-            Spacer(Modifier.height(Space.x1))
-            Text(label, style = Rosto.type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        Text(detail, style = Rosto.type.label, color = c.textSecondary)
     }
 }
 
@@ -485,7 +499,7 @@ private fun ColumnScope.InfoLine(vararg cells: Cell) {
                 }
                 Text(
                     dash(cell.value),
-                    style = if (cell.mono) androidx.compose.material3.MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else androidx.compose.material3.MaterialTheme.typography.titleSmall,
+                    style = if (cell.mono) Rosto.type.label else Rosto.type.bodyStrong,
                     color = if (cell.value.isNullOrBlank()) c.textMuted else c.textPrimary,
                 )
             }

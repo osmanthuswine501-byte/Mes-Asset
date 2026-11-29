@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import kotlin.math.pow
@@ -53,6 +54,7 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var tags: TagEditor
     @Inject lateinit var bus: PlaybackBus
     @Inject lateinit var audioRoute: AudioRoute
+    @Inject lateinit var bitPerfect: BitPerfect
 
     private lateinit var player: ExoPlayer
     private var session: MediaLibrarySession? = null
@@ -67,13 +69,17 @@ class PlaybackService : MediaLibraryService() {
     private var lastSave = 0L
     private var consecutiveErrors = 0
 
-    override fun onCreate() {
-        super.onCreate()
+    /**
+     * [floatOutput] (bit-perfect on): 24-bit files reach the output in float, which holds their samples
+     * exactly, instead of being cut to 16 bits. Android's default otherwise.
+     */
+    private fun buildPlayer(floatOutput: Boolean): ExoPlayer {
         // The FFmpeg decoder is only used when the phone has no decoder for a format, e.g. Dolby E-AC-3.
         val renderers = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
-        player = ExoPlayer.Builder(this, renderers)
+            .setEnableAudioFloatOutput(floatOutput)
+        return ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
@@ -81,9 +87,70 @@ class PlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+            .also {
+                it.addListener(listener)
+                it.addAnalyticsListener(formatListener)
+            }
+    }
+
+    /** Bit-perfect turned on or off: a new player with the right output, at the same place in the queue. */
+    private fun rebuildPlayer(floatOutput: Boolean) {
+        val old = player
+        val items = (0 until old.mediaItemCount).map { old.getMediaItemAt(it) }
+        val index = old.currentMediaItemIndex
+        val position = old.currentPosition
+        val play = old.playWhenReady
+        old.removeListener(listener)
+        old.removeAnalyticsListener(formatListener)
+        player = buildPlayer(floatOutput)
+        player.audioSessionId = old.audioSessionId
+        player.repeatMode = old.repeatMode
+        player.shuffleModeEnabled = old.shuffleModeEnabled
+        player.setPlaybackSpeed(old.playbackParameters.speed)
+        runCatching { player.setPreferredAudioDevice(audioRoute.preferred.value?.device) }
+        session?.player = player
+        old.release()
+        if (items.isNotEmpty()) {
+            player.setMediaItems(items, index, position)
+            player.prepare()
+            player.playWhenReady = play
+        }
+    }
+
+    /** The song's format reaches the output: the DAC is set to it when bit-perfect is on. */
+    private val formatListener = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onAudioInputFormatChanged(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            format: androidx.media3.common.Format,
+            decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+        ) = applyBitPerfect(format)
+    }
+
+    private fun applyBitPerfect(format: androidx.media3.common.Format? = player.audioFormat) {
+        if (!settings.bitPerfect || format == null || format.sampleRate <= 0 || format.channelCount <= 0) {
+            bitPerfect.clear()
+            return
+        }
+        val bits = when (format.pcmEncoding) {
+            C.ENCODING_PCM_16BIT -> 16
+            C.ENCODING_PCM_24BIT -> 24
+            C.ENCODING_PCM_32BIT -> 32
+            else -> trackingId?.let { library.quality.value[it]?.bitDepth }?.takeIf { it > 0 } ?: 16
+        }
+        bitPerfect.apply(format.sampleRate, format.channelCount, bits)
+    }
+
+    /** Effects as set, or none while the sound goes out bit-perfect. */
+    private fun applyEffects() = effects.apply(if (bitPerfect.active.value != null) settings.copy(eqEnabled = false) else settings)
+
+    override fun onCreate() {
+        super.onCreate()
+        // Read once before the player is built: the output it uses depends on it (see buildPlayer).
+        val start = runBlocking { withTimeoutOrNull(500) { settingsStore.flow.first() } }
+        if (start != null) settings = start
+        player = buildPlayer(settings.bitPerfect)
         player.audioSessionId = Util.generateAudioSessionIdV21(this)
         effects.attach(player.audioSessionId, settings)
-        player.addListener(listener)
 
         val open = PendingIntent.getActivity(
             this, 0,
@@ -102,8 +169,13 @@ class PlaybackService : MediaLibraryService() {
             var first = true
             settingsStore.flow.collect { s ->
                 val gainChanged = s.replayGain != settings.replayGain || s.preampDb != settings.preampDb
+                val bitPerfectChanged = s.bitPerfect != settings.bitPerfect
                 settings = s
-                effects.apply(s)
+                if (bitPerfectChanged) {
+                    if (!s.bitPerfect) bitPerfect.clear()
+                    rebuildPlayer(s.bitPerfect)
+                }
+                applyEffects()
                 if (first) {
                     player.setPlaybackSpeed(s.speed)
                     first = false
@@ -111,6 +183,10 @@ class PlaybackService : MediaLibraryService() {
                 if (gainChanged) updateGain()
             }
         }
+        // Effects off while bit-perfect, back when it stops (DAC unplugged, format refused).
+        scope.launch { bitPerfect.active.collect { applyEffects() } }
+        // A DAC plugged in during a song: set it to that song's format.
+        scope.launch { bitPerfect.supported.collect { if (it) applyBitPerfect() } }
         scope.launch {
             lastTick = System.currentTimeMillis()
             while (isActive) {
@@ -147,7 +223,8 @@ class PlaybackService : MediaLibraryService() {
                 else -> 1f
             }
         }
-        val target = (gainFactor * factor).coerceIn(0f, 1f)
+        // Bit-perfect: no fade, ReplayGain or preamp; the DAC sets the volume.
+        val target = if (bitPerfect.active.value != null) 1f else (gainFactor * factor).coerceIn(0f, 1f)
         if (kotlin.math.abs(player.volume - target) > 0.01f) player.volume = target
 
         if (player.isPlaying && now - lastSave > 5000) {
@@ -160,6 +237,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            com.rostomusic.app.core.diag.DebugLog.log(com.rostomusic.app.core.diag.DebugLog.Cat.PLAYBACK, "Morceau : ${mediaItem?.mediaMetadata?.title ?: "—"}")
             flushListen()
             trackingId = mediaItem?.mediaId?.toLongOrNull()
             updateGain()
@@ -176,6 +254,11 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // Beta over: nothing plays, from the app, the notification, the widget or Android Auto.
+            if (isPlaying && com.rostomusic.app.core.beta.BetaGuard.ended(this@PlaybackService)) {
+                player.pause()
+                return
+            }
             if (isPlaying) consecutiveErrors = 0
             else {
                 val index = player.currentMediaItemIndex
@@ -194,6 +277,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val title = player.currentMediaItem?.mediaMetadata?.title?.toString().orEmpty()
+            com.rostomusic.app.core.diag.DebugLog.log(com.rostomusic.app.core.diag.DebugLog.Cat.PLAYBACK, "Erreur « $title » : ${error.errorCodeName}")
             bus.reportError(title)
             consecutiveErrors++
             // Skip the file that cannot be decoded, but stop after a few failures in a row.
@@ -349,7 +433,7 @@ class PlaybackService : MediaLibraryService() {
             }
             parentId.startsWith("artist:") -> {
                 val name = parentId.removePrefix("artist:")
-                songs(library.songs.value.filter { it.artist == name })
+                songs(library.songs.value.filter { com.rostomusic.app.domain.ArtistNames.has(it.artist, name) })
             }
             parentId.startsWith("playlist:") -> {
                 val id = parentId.removePrefix("playlist:").toLongOrNull()
@@ -371,6 +455,8 @@ class PlaybackService : MediaLibraryService() {
         session?.release()
         session = null
         player.removeListener(listener)
+        player.removeAnalyticsListener(formatListener)
+        bitPerfect.clear()
         player.release()
         scope.cancel()
         super.onDestroy()

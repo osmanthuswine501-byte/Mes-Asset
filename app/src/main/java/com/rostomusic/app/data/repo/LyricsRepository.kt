@@ -42,6 +42,8 @@ class LyricsRepository @Inject constructor(
     private val db: RostoDatabase,
     private val tags: TagEditor,
     private val settings: SettingsStore,
+    private val apple: com.rostomusic.app.data.apple.AppleMusic,
+    private val translator: LyricsTranslator,
 ) {
     private var lrcIndex: Map<String, Uri>? = null
     private var lrcIndexTree: String = ""
@@ -142,8 +144,19 @@ class LyricsRepository @Inject constructor(
         return if (utf8.contains('�')) String(bytes, charset("windows-1252")) else utf8
     }
 
-    /** Optional online lookup on LRCLIB. Only called when the user turned the option on. */
+    /**
+     * Optional online lookup: Apple Music first (word by word when Apple has it, as in Mornye), then
+     * LRCLIB. Only called when the user asks for it.
+     */
     suspend fun fetchOnline(song: Song): String? = withContext(Dispatchers.IO) {
+        val isrc = runCatching { tags.readIds(song).first }.getOrDefault("")
+        com.rostomusic.app.core.diag.DebugLog.log(com.rostomusic.app.core.diag.DebugLog.Cat.LYRICS, "Recherche en ligne « ${song.title} »")
+        runCatching { apple.lyricsFull(song.title, song.artist, song.duration, isrc) }.getOrNull()?.let {
+            com.rostomusic.app.core.diag.DebugLog.log(com.rostomusic.app.core.diag.DebugLog.Cat.LYRICS, "Apple : paroles trouvées (${it.translations.keys.joinToString().ifEmpty { "sans traduction" }})")
+            // Apple's own translations travel with its lyrics: kept for the lyrics page.
+            translator.saveApple(song.id, it.translations)
+            return@withContext it.lrc
+        }
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         val exact = "https://lrclib.net/api/get?track_name=${enc(song.title)}&artist_name=${enc(song.artist)}" +
             "&album_name=${enc(song.album)}&duration=${song.duration / 1000}"

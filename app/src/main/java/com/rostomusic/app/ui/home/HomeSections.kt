@@ -1,5 +1,7 @@
 package com.rostomusic.app.ui.home
 
+import com.rostomusic.app.core.design.pressClickable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +23,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -65,12 +63,19 @@ data class HomeItem(
     val sharedKey: String? = null,
     /** A song whose own cover stands for this item (artists, playlists), so no other song's picture is borrowed. */
     val artSong: com.rostomusic.app.data.db.Song? = null,
+    /** An artist's own photo (the one of the Artists section); drawn instead of a cover when set. */
+    val photo: String? = null,
 )
 
 /** Draws [items] in the shape the user picked. Each shape looks different on purpose. */
 @Composable
-fun StyledItems(items: List<HomeItem>, style: SectionStyle, round: Boolean = false) {
+fun StyledItems(items: List<HomeItem>, style: SectionStyle, round: Boolean = false, carousel: Boolean = false) {
     if (items.isEmpty()) return
+    // Artist cards keep the carousel in every card-row style; the other rows scroll normally.
+    if (carousel && style in listOf(SectionStyle.PORTRAIT, SectionStyle.LARGE, SectionStyle.CIRCLES)) {
+        if (style == SectionStyle.PORTRAIT) CardCarousel(items, 200.dp, ratio = 0.8f) else ArtistCards(items)
+        return
+    }
     when (style) {
         SectionStyle.MOSAIC -> Mosaic(items, round)
         SectionStyle.WIDE -> WideRow(items, round)
@@ -78,7 +83,7 @@ fun StyledItems(items: List<HomeItem>, style: SectionStyle, round: Boolean = fal
         SectionStyle.RANKED -> Ranked(items, round)
         SectionStyle.LIST -> CompactList(items, round)
         SectionStyle.GRID -> SmallGrid(items, round)
-        SectionStyle.LARGE -> SquareRow(items, com.rostomusic.app.core.design.CoverSize.xl, round)
+        SectionStyle.LARGE -> SquareRow(items, 120.dp, round)
         SectionStyle.STAGGERED -> Staggered(items)
         SectionStyle.CIRCLES -> ArtistCards(items)
         SectionStyle.ARTIST_BENTO -> ArtistBento(items)
@@ -93,7 +98,10 @@ private fun Cover(item: HomeItem, modifier: Modifier, radius: Dp, round: Boolean
     val now = com.rostomusic.app.core.design.LocalNowPlaying.current
     val art = item.song ?: item.artSong
     Box(Modifier.sharedCover(item.sharedKey).then(modifier)) {
-        if (art != null) CoverArt(art, Modifier.matchParentSize(), radius = if (round) 400.dp else radius)
+        if (item.photo != null) com.rostomusic.app.core.design.BannerImage(
+            item.photo, Modifier.matchParentSize().clip(if (round) CircleShape else RoundedCornerShape(radius)),
+        )
+        else if (art != null) CoverArt(art, Modifier.matchParentSize(), radius = if (round) 400.dp else radius)
         else CoverArt(item.albumId, item.seed, Modifier.matchParentSize(), radius = if (round) 400.dp else radius)
         // The playing song shows the moving bars wherever it appears.
         if (item.song != null && item.song.id == now.songId) {
@@ -108,28 +116,18 @@ private fun Cover(item: HomeItem, modifier: Modifier, radius: Dp, round: Boolean
 @Composable
 private fun isNow(item: HomeItem): Boolean = item.song != null && item.song.id == com.rostomusic.app.core.design.LocalNowPlaying.current.songId
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TwoLines(item: HomeItem, modifier: Modifier = Modifier, center: Boolean = false, onImage: Boolean = false) {
     val c = Rosto.colors
-    Column(modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+    Column(modifier) {
         Text(
-            text = item.title,
-            style = MaterialTheme.typography.titleSmallEmphasized,
-            color = if (onImage) Color.White else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = if (center) TextAlign.Center else TextAlign.Start,
-            modifier = Modifier.fillMaxWidth(),
+            item.title, style = Rosto.type.bodyStrong, color = if (onImage) Color.White else c.textPrimary, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = if (center) TextAlign.Center else TextAlign.Start, modifier = Modifier.fillMaxWidth(),
         )
         if (item.subtitle.isNotEmpty()) {
             Text(
-                text = item.subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (onImage) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = if (center) TextAlign.Center else TextAlign.Start,
+                item.subtitle, style = Rosto.type.label, color = if (onImage) Color.White.copy(alpha = 0.85f) else c.textSecondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (center) TextAlign.Center else TextAlign.Start,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -140,7 +138,7 @@ private fun TwoLines(item: HomeItem, modifier: Modifier = Modifier, center: Bool
 @Composable
 private fun Mosaic(items: List<HomeItem>, round: Boolean) {
     val c = Rosto.colors
-    Row(Modifier.padding(edge).fillMaxWidth().height(166.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.padding(edge).fillMaxWidth().height(148.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val big = items[0]
         Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.tile)).clickable(role = Role.Button, onClick = big.onClick)) {
             Cover(big, Modifier.fillMaxSize(), 20.dp)
@@ -175,137 +173,126 @@ private fun Mosaic(items: List<HomeItem>, round: Boolean) {
     }
 }
 
+/** Pills in the colour of their cover, scrolling sideways in up to three staggered rows. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WideRow(items: List<HomeItem>, round: Boolean) {
-    val c = Rosto.colors
-    LazyRow(contentPadding = edge, horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
+    val rows = when { items.size >= 6 -> 3; items.size >= 3 -> 2; else -> 1 }
+    val rowHeight = 56.dp
+    androidx.compose.foundation.lazy.grid.LazyHorizontalGrid(
+        rows = androidx.compose.foundation.lazy.grid.GridCells.Fixed(rows),
+        modifier = Modifier.fillMaxWidth().height(rowHeight * rows + Space.x2 * (rows - 1)),
+        contentPadding = edge,
+        horizontalArrangement = Arrangement.spacedBy(Space.x2),
+        verticalArrangement = Arrangement.spacedBy(Space.x2),
+    ) {
+        items(items.size, key = { items[it].key }) { i ->
+            val item = items[i]
+            HomePill(item, Modifier.widthIn(max = 280.dp))
+        }
+    }
+}
+
+@Composable
+private fun PortraitRow(items: List<HomeItem>) = CardRow(items, 120.dp, ratio = 0.8f)
+
+@Composable
+private fun SquareRow(items: List<HomeItem>, size: Dp, round: Boolean, centered: Boolean = false) = CardRow(items, size)
+
+/** A plain row of cards that scrolls normally (no carousel effect). */
+@Composable
+private fun CardRow(items: List<HomeItem>, width: Dp, ratio: Float = 1f) {
+    LazyRow(contentPadding = edge, horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
         items(items, key = { it.key }) { item ->
-            Row(
-                Modifier.width(250.dp).height(96.dp).clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                    .clickable(role = Role.Button, onClick = item.onClick),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Cover(item, Modifier.size(96.dp), if (round) 400.dp else 0.dp, round)
-                TwoLines(item, Modifier.weight(1f).padding(horizontal = Space.x4))
-            }
+            ItemToneCard(item, Modifier.width(width), ratio = ratio)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Home rows of cards as the Material multi-browse carousel: large, medium and small items, 28 dp
+ * corners, 8 dp apart, 16 dp from the edges. The card text fades out as an item shrinks, so no
+ * cut words show on the narrow ones. The section's "›" is the carousel's "show all".
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun PortraitRow(items: List<HomeItem>) {
-    val carouselState = rememberCarouselState { items.size }
-    HorizontalMultiBrowseCarousel(
-        state = carouselState,
-        preferredItemWidth = 156.dp,
-        itemSpacing = Space.x3,
+private fun CardCarousel(items: List<HomeItem>, width: Dp, ratio: Float = 1f) {
+    val state = androidx.compose.material3.carousel.rememberCarouselState { items.size }
+    // Card height: the picture at [ratio], then the two text lines (24 + 20 dp) and 8 dp below.
+    androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel(
+        state = state,
+        preferredItemWidth = width,
+        modifier = Modifier.fillMaxWidth().height(width / ratio + 52.dp),
+        itemSpacing = Space.x2,
         contentPadding = edge,
-        modifier = Modifier.fillMaxWidth(),
+        // Free fling: the row runs on with the finger's speed, then settles on a card.
+        flingBehavior = androidx.compose.material3.carousel.CarouselDefaults.multiBrowseFlingBehavior(state),
     ) { index ->
         val item = items[index]
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = item.onClick),
-        ) {
-            Cover(
-                item = item,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(168.dp)
-                    .maskClip(MaterialTheme.shapes.extraLarge),
-                radius = 0.dp,
-            )
-            Spacer(Modifier.height(Space.x2))
-            TwoLines(item)
-        }
+        val info = carouselItemDrawInfo
+        ItemToneCard(
+            item,
+            Modifier.fillMaxSize().maskClip(RoundedCornerShape(28.dp)),
+            ratio = ratio,
+            textAlpha = { if (info.maxSize <= 0f) 1f else ((info.size / info.maxSize - 0.6f) / 0.4f).coerceIn(0f, 1f) },
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The picture an item's colours are measured from. */
+private fun itemModel(item: HomeItem): Any? = item.photo ?:
+    (item.song ?: item.artSong)?.artUri ?: if (item.albumId != -1L) com.rostomusic.app.data.db.Song.albumArtUri(item.albumId) else null
+
+/** A card in the colour of its cover (album, song or playlist). */
 @Composable
-private fun SquareRow(items: List<HomeItem>, size: Dp, round: Boolean, centered: Boolean = false) {
-    val carouselState = rememberCarouselState { items.size }
-    HorizontalMultiBrowseCarousel(
-        state = carouselState,
-        preferredItemWidth = size,
-        itemSpacing = Space.x3,
-        contentPadding = edge,
-        modifier = Modifier.fillMaxWidth(),
-    ) { index ->
-        val item = items[index]
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = item.onClick),
-            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-        ) {
-            Cover(
-                item = item,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(size)
-                    .maskClip(if (round) CircleShape else MaterialTheme.shapes.extraLarge),
-                radius = 0.dp,
-                round = round,
-            )
-            Spacer(Modifier.height(Space.x2))
-            TwoLines(item, center = centered)
-        }
-    }
+private fun ItemToneCard(item: HomeItem, modifier: Modifier, ratio: Float = 1f, textAlpha: () -> Float = { 1f }) {
+    com.rostomusic.app.core.design.ToneCard(
+        itemModel(item), item.title, item.subtitle, item.onClick, modifier.sharedCover(item.sharedKey),
+        meta = item.metric.ifEmpty { null }, coverRatio = ratio, textAlpha = textAlpha,
+    ) { m -> Cover(item, m, 0.dp) }
 }
 
+/** The cover colours of a home item, for its pill. */
 @Composable
-private fun Ranked(items: List<HomeItem>, round: Boolean) {
+internal fun itemPill(item: HomeItem): com.rostomusic.app.core.design.PillColors {
     val c = Rosto.colors
-    Column(Modifier.padding(edge)) {
-        items.take(5).forEachIndexed { i, item ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(com.rostomusic.app.core.design.Radius.image))
-                    .background(if (isNow(item)) c.accent.copy(alpha = com.rostomusic.app.core.design.Alpha.NOW_PLAYING) else Color.Transparent)
-                    .clickable(onClick = item.onClick).padding(start = if (isNow(item)) Space.x3 else 0.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    (i + 1).toString(), style = Rosto.type.title, color = if (i == 0) c.textPrimary else c.textMuted,
-                    modifier = Modifier.width(36.dp),
-                )
-                Cover(item, Modifier.size(com.rostomusic.app.core.design.CoverSize.m), Radius.small, round)
-                Spacer(Modifier.width(Space.x3))
-                Column(Modifier.weight(1f)) {
-                    Text(item.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOf(item.subtitle, item.metric).filter { it.isNotEmpty() }.joinToString(" · "),
-                        style = Rosto.type.label, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
+    val model = itemModel(item)
+    return com.rostomusic.app.core.design.rememberPillColors(model, com.rostomusic.app.core.design.PillColors(c.card, c.textPrimary, c.textSecondary))
 }
 
+/** The most played, as pills two by two; the play count goes under the name. */
 @Composable
-private fun CompactList(items: List<HomeItem>, round: Boolean) {
-    val c = Rosto.colors
+private fun Ranked(items: List<HomeItem>, round: Boolean) = PillGrid(items.take(6)) { it.copy(subtitle = listOf(it.subtitle, it.metric).filter { s -> s.isNotEmpty() }.joinToString(" · ")) }
+
+@Composable
+private fun CompactList(items: List<HomeItem>, round: Boolean) = PillGrid(items.take(8))
+
+/** Pills two by two. */
+@Composable
+private fun PillGrid(items: List<HomeItem>, shown: (HomeItem) -> HomeItem = { it }) {
     Column(Modifier.padding(edge), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
-        items.take(8).chunked(2).forEach { pair ->
+        items.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
-                pair.forEach { item ->
-                    Row(
-                        Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(Radius.tile)).background(c.card)
-                            .clickable(role = Role.Button, onClick = item.onClick),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Cover(item, Modifier.size(com.rostomusic.app.core.design.CoverSize.m), if (round) 400.dp else 0.dp, round)
-                        Text(
-                            item.title, style = Rosto.type.label, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(horizontal = Space.x3),
-                        )
-                    }
-                }
+                pair.forEach { HomePill(shown(it), Modifier.weight(1f)) }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
+        }
+    }
+}
+
+/** The one pill of the home screen: 56 dp, a 40 dp round cover, the name and one line under it, in the cover's colour. */
+@Composable
+private fun HomePill(item: HomeItem, modifier: Modifier) {
+    val pill = itemPill(item)
+    Row(
+        modifier.height(56.dp).pressClickable(role = Role.Button, onClick = item.onClick).clip(CircleShape).background(pill.container)
+            .padding(start = Space.x2, end = Space.x3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(item, Modifier.size(40.dp), 20.dp, true)
+        Column(Modifier.weight(1f, fill = false).padding(start = Space.x3)) {
+            Text(item.title, style = Rosto.type.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = pill.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (item.subtitle.isNotEmpty()) Text(item.subtitle, style = Rosto.type.caption, color = pill.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -314,16 +301,22 @@ private fun CompactList(items: List<HomeItem>, round: Boolean) {
 private fun SmallGrid(items: List<HomeItem>, round: Boolean) {
     val c = Rosto.colors
     Column(Modifier.padding(edge), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
-        items.take(8).chunked(4).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
+        // Three per row: the title gets two lines (Label Large), the artist one; the text sits inside
+        // the rounded press area, inset so the corner never cuts the first letter.
+        items.take(6).chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.x2), verticalAlignment = Alignment.Top) {
                 row.forEach { item ->
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(Radius.tile)).clickable(role = Role.Button, onClick = item.onClick)) {
                         Cover(item, Modifier.fillMaxWidth().aspectRatio(1f), 14.dp, round)
                         Spacer(Modifier.height(6.dp))
-                        Text(item.title, style = Rosto.type.caption, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item.title, style = Rosto.type.label, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = Space.x1))
+                        if (item.subtitle.isNotEmpty()) {
+                            Text(item.subtitle, style = Rosto.type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = Space.x1))
+                        }
+                        Spacer(Modifier.height(Space.x1))
                     }
                 }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -331,16 +324,12 @@ private fun SmallGrid(items: List<HomeItem>, round: Boolean) {
 
 @Composable
 private fun Staggered(items: List<HomeItem>) {
-    Row(Modifier.padding(edge), horizontalArrangement = Arrangement.spacedBy(Space.x3), verticalAlignment = Alignment.Top) {
+    Row(Modifier.padding(edge), horizontalArrangement = Arrangement.spacedBy(Space.x2), verticalAlignment = Alignment.Top) {
         for (col in 0..1) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.x4)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
                 items.take(6).filterIndexed { i, _ -> i % 2 == col }.forEachIndexed { row, item ->
                     val tall = (row + col) % 2 == 0
-                    Column(Modifier.clip(RoundedCornerShape(Radius.tile)).clickable(role = Role.Button, onClick = item.onClick)) {
-                        Cover(item, Modifier.fillMaxWidth().height(if (tall) 220.dp else 140.dp), 24.dp)
-                        Spacer(Modifier.height(Space.x2))
-                        TwoLines(item)
-                    }
+                    ItemToneCard(item, Modifier.fillMaxWidth(), ratio = if (tall) 0.8f else 1.2f)
                 }
             }
         }
@@ -348,79 +337,45 @@ private fun Staggered(items: List<HomeItem>) {
 }
 
 /** Artists as bento cards: square photo, name and count inside one card. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Artists as cards in the colour of one of their covers. */
 @Composable
-private fun ArtistCards(items: List<HomeItem>) {
-    val carouselState = rememberCarouselState { items.size }
-    HorizontalMultiBrowseCarousel(
-        state = carouselState,
-        preferredItemWidth = 156.dp,
-        itemSpacing = Space.x3,
-        contentPadding = edge,
-        modifier = Modifier.fillMaxWidth(),
-    ) { index ->
-        val item = items[index]
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = item.onClick),
-        ) {
-            Cover(
-                item = item,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(156.dp)
-                    .maskClip(MaterialTheme.shapes.extraLarge),
-                radius = 0.dp,
-            )
-            Spacer(Modifier.height(Space.x2))
-            TwoLines(item)
-        }
-    }
-}
+private fun ArtistCards(items: List<HomeItem>) = CardCarousel(items, 200.dp)
 
+/** One large artist, two smaller ones, then the others as pills; all in the colours of their covers. */
 @Composable
 private fun ArtistBento(items: List<HomeItem>) {
-    val c = Rosto.colors
-    Column(verticalArrangement = Arrangement.spacedBy(Space.x3)) {
-        Row(Modifier.padding(edge).fillMaxWidth().height(220.dp), horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.x2)) {
+        Row(Modifier.padding(edge).fillMaxWidth().height(208.dp), horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
             val big = items[0]
+            val bigPill = itemPill(big)
             Column(
-                Modifier.weight(2f).fillMaxHeight().clip(RoundedCornerShape(Radius.tile)).background(c.card)
+                Modifier.weight(2f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(bigPill.container)
                     .clickable(role = Role.Button, onClick = big.onClick).padding(Space.x3),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Cover(big, Modifier.size(132.dp), 0.dp, round = true)
+                Cover(big, Modifier.size(124.dp), 0.dp, round = true)
                 Spacer(Modifier.height(Space.x3))
-                Text(big.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(big.title, style = Rosto.type.bodyStrong, color = bigPill.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly) {
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
                 for (i in 1..2) items.getOrNull(i)?.let { item ->
+                    val pill = itemPill(item)
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.tile)).clickable(role = Role.Button, onClick = item.onClick),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(pill.container)
+                            .clickable(role = Role.Button, onClick = item.onClick).padding(Space.x2),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
-                        Cover(item, Modifier.size(76.dp), 0.dp, round = true)
-                        Spacer(Modifier.height(6.dp))
-                        Text(item.title, style = Rosto.type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Cover(item, Modifier.size(56.dp), 0.dp, round = true)
+                        Spacer(Modifier.height(Space.x1))
+                        Text(item.title, style = Rosto.type.label, color = pill.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
         val rest = items.drop(3).take(6)
         if (rest.isNotEmpty()) {
-            LazyRow(contentPadding = edge, horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
-                items(rest, key = { it.key }) { item ->
-                    Row(
-                        Modifier.height(56.dp).clip(CircleShape).background(c.card).clickable(role = Role.Button, onClick = item.onClick)
-                            .padding(start = 6.dp, end = Space.x4),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Cover(item, Modifier.size(com.rostomusic.app.core.design.CoverSize.s), 0.dp, round = true)
-                        Spacer(Modifier.width(Space.x3))
-                        Text(item.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1)
-                    }
-                }
+            LazyRow(contentPadding = edge, horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
+                items(rest, key = { it.key }) { item -> HomePill(item.copy(subtitle = ""), Modifier.widthIn(max = 280.dp)) }
             }
         }
     }

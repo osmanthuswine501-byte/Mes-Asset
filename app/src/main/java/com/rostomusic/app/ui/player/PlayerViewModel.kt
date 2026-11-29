@@ -84,15 +84,8 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    private suspend fun coverColor(song: Song): Color? = withContext(Dispatchers.IO) {
-        runCatching {
-            val request = ImageRequest.Builder(context).data(song.artUri).allowHardware(false).size(96).build()
-            val bitmap = (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
-            val palette = Palette.from(bitmap).generate()
-            val swatch = palette.vibrantSwatch ?: palette.lightVibrantSwatch ?: palette.darkVibrantSwatch ?: palette.mutedSwatch
-            swatch?.let { Color(it.rgb) }
-        }.getOrNull()
-    }
+    /** The cover's seed colour, from the app's one measurement (same colour as everywhere else). */
+    private suspend fun coverColor(song: Song): Color? = com.rostomusic.app.core.design.measureCoverTone(context, song.artUri)
 
     fun addBookmark(label: String) {
         val song = player.state.value.song ?: return

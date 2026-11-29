@@ -15,6 +15,14 @@ object AudioQuality {
         return if (kbps > 0) "$name $kbps kbps" else name
     }
 
+    /** The player's second tag: "16 bits" or "24 bits", otherwise the sample rate ("44,1 kHz"). Empty while unknown. */
+    fun playerDetail(bits: Int, sampleRate: Int): String = when {
+        bits == 16 || bits == 24 -> "$bits bits"
+        sampleRate <= 0 -> ""
+        sampleRate % 1000 == 0 -> "${sampleRate / 1000} kHz"
+        else -> "%.1f kHz".format(java.util.Locale.FRANCE, sampleRate / 1000f)
+    }
+
     /** Dolby codec as written on downloaded files: EAC3, AC3, AC4, TrueHD. */
     fun dolby(codecMime: String): String? = when (codecMime.lowercase()) {
         "audio/eac3", "audio/e-ac-3", "audio/eac3-joc" -> "EAC3"

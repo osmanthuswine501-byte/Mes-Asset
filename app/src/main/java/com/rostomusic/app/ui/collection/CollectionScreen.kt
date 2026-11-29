@@ -1,5 +1,10 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.rostomusic.app.ui.collection
 
+import com.rostomusic.app.ui.go
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.MaterialTheme
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -51,8 +56,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -96,7 +99,6 @@ import com.rostomusic.app.core.design.RostoSheet
 import com.rostomusic.app.core.design.SecondaryButton
 import com.rostomusic.app.core.design.SectionHeader
 import com.rostomusic.app.core.design.SheetItem
-import com.rostomusic.app.core.design.SongRow
 import com.rostomusic.app.core.design.Space
 import com.rostomusic.app.core.design.TopBar
 import com.rostomusic.app.core.design.formatDuration
@@ -120,9 +122,12 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.width
 import javax.inject.Inject
 
 /** A song with the playlist entry it comes from, when the collection is a playlist. */
@@ -144,6 +149,8 @@ class CollectionViewModel @Inject constructor(
     private val library: LibraryRepository,
     private val backup: BackupManager,
     private val artistInfoRepo: ArtistInfoRepository,
+    private val motionArtwork: com.rostomusic.app.data.apple.MotionArtwork,
+    private val apple: com.rostomusic.app.data.apple.AppleMusic,
     settings: SettingsStore,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -161,7 +168,7 @@ class CollectionViewModel @Inject constructor(
             CollectionUi(true, key, songs.map { CollectionRow(it) }, albums.filter { it.id in ids })
         }
         else -> library.collectionSongs(type, key).map { songs -> CollectionUi(true, nameOf(songs), songs.map { CollectionRow(it) }) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), firstUi())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), firstUi())
 
     private fun nameOf(songs: List<Song>): String = when (type) {
         CollectionType.ALBUM -> songs.firstOrNull()?.album.orEmpty()
@@ -210,11 +217,44 @@ class CollectionViewModel @Inject constructor(
     /** The artist photo already on the phone, without waiting, or null. */
     fun photoNow(): String? = if (type == CollectionType.ARTIST) artistInfoRepo.peek(key)?.imageUrl?.takeIf { it.isNotEmpty() } else null
 
+    /** Apple's official photo of the artist when already saved (used instead of Deezer's with animated covers on). */
+    fun applePhotoNow(): String? = if (type == CollectionType.ARTIST) apple.peekArtistPhoto(key) else null
+
     /** Photo and biography of the artist, only on artist pages and when the online option is on. */
     val artistInfo: StateFlow<ArtistInfo?> = if (type != CollectionType.ARTIST || key.isBlank()) MutableStateFlow(null)
     else settings.flow.map { it.artistInfoOnline }.distinctUntilChanged().mapLatest { on ->
         if (on) artistInfoRepo.get(key) else null
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), if (type == CollectionType.ARTIST) artistInfoRepo.peek(key) else null)
+
+
+    /**
+     * The artist's songs in "Classement des morceaux" order: Apple Music's ranking first (when online
+     * artist information is on), then the most played here, then by title. Other pages keep [ui]'s order.
+     */
+    val ranked: StateFlow<List<CollectionRow>> = if (type != CollectionType.ARTIST || key.isBlank()) ui.map { it.rows }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    else combine(
+        ui,
+        settings.flow.map { it.artistInfoOnline }.distinctUntilChanged().mapLatest { on -> if (on) runCatching { apple.topSongs(key) }.getOrDefault(emptyList()) else emptyList() },
+    ) { u, top -> rank(u.rows, top) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), rank(firstUi().rows, emptyList()))
+
+    private fun rank(rows: List<CollectionRow>, top: List<String>): List<CollectionRow> {
+        val keys = top.map { com.rostomusic.app.data.apple.Match.key(it) }
+        fun place(r: CollectionRow): Int {
+            val k = com.rostomusic.app.data.apple.Match.key(r.song.title)
+            val i = keys.indexOfFirst { it == k }.takeIf { it >= 0 } ?: keys.indexOfFirst { k.isNotEmpty() && (it.startsWith(k) || k.startsWith(it)) }
+            return if (i >= 0) i else Int.MAX_VALUE
+        }
+        return rows.distinctBy { it.song.id }.sortedWith(
+            compareBy<CollectionRow> { place(it) }.thenByDescending { it.song.playCount }.thenByDescending { it.song.lastPlayed }.thenBy { it.song.title.lowercase() },
+        )
+    }
+
+    /** The artist's upcoming concerts (Apple Music), when online artist information is on. */
+    val concerts: StateFlow<List<com.rostomusic.app.data.apple.Concert>> = if (type != CollectionType.ARTIST || key.isBlank()) MutableStateFlow(emptyList())
+    else settings.flow.map { it.artistInfoOnline }.distinctUntilChanged().mapLatest { on ->
+        if (!on) emptyList() else apple.artist(key)?.id?.let { apple.concerts(it) }.orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun rename(name: String) {
         key.toLongOrNull()?.let { id -> viewModelScope.launch { library.renamePlaylist(id, name) } }
@@ -237,7 +277,7 @@ class CollectionViewModel @Inject constructor(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CollectionScreen(nav: NavController) {
     val app = LocalApp.current
@@ -246,9 +286,9 @@ fun CollectionScreen(nav: NavController) {
     val c = Rosto.colors
     val ui by vm.ui.collectAsStateWithLifecycle()
     val state by app.playerState.collectAsStateWithLifecycle()
-    var menu by rememberSaveable { mutableStateOf(false) }
-    var renaming by rememberSaveable { mutableStateOf(false) }
-    var deleting by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri -> if (uri != null) vm.export(uri) }
     LaunchedEffect(Unit) { vm.messages.collect { app.messages.emit(it) } }
 
@@ -272,11 +312,27 @@ fun CollectionScreen(nav: NavController) {
             append(first.albumArtist.ifEmpty { first.artist }.ifEmpty { stringResource(R.string.unknown_artist) })
             append(" · ")
         }
-        append(pluralStringResource(R.plurals.songs_count, songs.size, songs.size))
-        if (songs.isNotEmpty()) append(" · ").append(formatDuration(songs.sumOf { it.duration }))
+        // An artist page shows no song count (it was cut off and adds little); albums and lists keep it.
+        if (vm.type != CollectionType.ARTIST) append(pluralStringResource(R.plurals.songs_count, songs.size, songs.size))
+        if (songs.isNotEmpty()) {
+            if (vm.type != CollectionType.ARTIST) append(" · ")
+            append(formatDuration(songs.sumOf { it.duration }))
+        }
     }
 
     val artistInfo by vm.artistInfo.collectAsStateWithLifecycle()
+    // The animated banner: the album's animated cover, or the artist's moving portrait.
+    val motion = when (vm.type) {
+        CollectionType.ALBUM -> com.rostomusic.app.ui.common.rememberAlbumMotion(ui.songs.firstOrNull())
+        CollectionType.ARTIST -> com.rostomusic.app.ui.common.rememberArtistMotion(vm.key)
+        else -> com.rostomusic.app.ui.common.MotionState(null, false)
+    }
+    val concerts by vm.concerts.collectAsStateWithLifecycle()
+    val ranked by vm.ranked.collectAsStateWithLifecycle()
+    val isArtist = vm.type == CollectionType.ARTIST
+    // An artist's page shows its five top songs; "Tout afficher" opens the whole ranking.
+    val shownRows = if (isArtist) ranked.take(5) else ui.rows
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val coverAlbums by vm.coverAlbums.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val stagger = com.rostomusic.app.core.design.rememberStagger()
@@ -286,8 +342,19 @@ fun CollectionScreen(nav: NavController) {
     val dolby = remember(songs, quality) {
         songs.firstNotNullOfOrNull { com.rostomusic.app.domain.ReleaseInfo.dolbyLabel(quality[it.id]?.codecMime) }
     }
+    // An artist's singles (a "- Single" title or three songs at most) get their own row under the albums.
+    val (singles, fullAlbums) = remember(ui.albums, isArtist) {
+        if (!isArtist) emptyList<com.rostomusic.app.data.repo.Album>() to ui.albums
+        else ui.albums.partition { it.title.contains("- single", ignoreCase = true) || it.songCount in 1..3 }
+    }
     val chips = if (!ui.loaded) emptyList() else buildList {
-        add(pluralStringResource(R.plurals.songs_count, songs.size, songs.size))
+        if (isArtist) {
+            add(stringResource(R.string.artist_kind))
+            add(pluralStringResource(R.plurals.albums_count, ui.albums.size, ui.albums.size))
+            add(pluralStringResource(R.plurals.artist_songs_in_library, songs.size, songs.size))
+            return@buildList
+        }
+        if (vm.type != CollectionType.ARTIST) add(pluralStringResource(R.plurals.songs_count, songs.size, songs.size))
         if (songs.isNotEmpty()) add(formatDuration(songs.sumOf { it.duration }))
         val genre = songs.map { it.genre }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
         if (genre != null && vm.type != CollectionType.GENRE) add(genre)
@@ -297,7 +364,15 @@ fun CollectionScreen(nav: NavController) {
     // The banner picture is chosen once, from what is ready when the page opens, and never swapped
     // while the user looks at it: the artist photo when it was fetched ahead, else the covers.
     // A photo that arrives later is kept for the next visit.
-    val photo = remember { if (settings.artistInfoOnline) vm.photoNow() else null }
+    // With animated covers on, Apple's photo replaces Deezer's (never Deezer's under an Apple video);
+    // when Apple's is not saved yet the covers show, and the photo is fetched for the next visit.
+    val photo = remember {
+        when {
+            settings.motionArtwork -> vm.applePhotoNow()
+            settings.artistInfoOnline -> vm.photoNow()
+            else -> null
+        }
+    }
     val mosaic = if (isAlbum || photo != null) emptyList() else coverAlbums
     // The page takes the colour of the picture's lower edge, which the banner fades into (Apple Music style).
     val albumId = if (isAlbum) vm.key.toLongOrNull() else null
@@ -308,7 +383,9 @@ fun CollectionScreen(nav: NavController) {
         mosaic == null -> null
         else -> mosaic.firstOrNull()?.artUri ?: first?.artUri
     }
-    val tone = rememberCoverTone(toneModel, c.background, alternative = albumId?.let { Song.embeddedArtUri(it) })
+    val cover = rememberCoverTone(toneModel, c.background, alternative = albumId?.let { Song.embeddedArtUri(it) })
+    // The page sits on the cover scheme's surface (Material roles), not on its strong container.
+    val tone = if (cover == c.background) cover else com.rostomusic.app.core.design.pageSurface(cover, c.isDark)
 
     // The bottom bar and the mini-player take this page's colour in the same frame as the page.
     val toneOwner = remember { Any() }
@@ -319,7 +396,9 @@ fun CollectionScreen(nav: NavController) {
     ToneScope(tone) {
     val c = Rosto.colors
     Box(Modifier.fillMaxSize().background(c.background)) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + Space.x4)) {
+        // Quality only shows when the page's songs differ in it.
+        val qualityVaries = com.rostomusic.app.core.design.qualityVaries(ui.songs)
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("collectionList"), contentPadding = PaddingValues(bottom = LocalBottomInset.current + Space.x4)) {
             item(key = "banner") {
                 Banner(
                     title = title,
@@ -328,6 +407,7 @@ fun CollectionScreen(nav: NavController) {
                     first = first,
                     mosaic = mosaic,
                     sharedKey = com.rostomusic.app.core.design.coverKey(vm.type, vm.key),
+                    motion = motion,
                 )
             }
             item(key = "actions") {
@@ -338,56 +418,38 @@ fun CollectionScreen(nav: NavController) {
                         overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start,
                     )
                     if (albumArtist != null) {
-                        Text(albumArtist, style = Rosto.type.heading, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start)
+                        val openArtists = com.rostomusic.app.core.design.LocalOpenArtists.current
+                        val names = remember(albumArtist) { com.rostomusic.app.domain.ArtistNames.split(first?.albumArtist?.ifEmpty { first.artist }.orEmpty()) }
+                        Text(
+                            albumArtist, style = Rosto.type.heading, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start,
+                            modifier = if (names.isEmpty()) Modifier else Modifier.clickable(onClickLabel = stringResource(R.string.cd_open_artist), role = androidx.compose.ui.semantics.Role.Button) { openArtists(names) },
+                        )
                     }
-                    Spacer(Modifier.height(Space.x3))
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Space.x2),
-                        verticalArrangement = Arrangement.spacedBy(Space.x2),
-                    ) {
-                        chips.forEach { InfoChip(it) }
-                        dolby?.let { DolbyBadge(it) }
+                    Spacer(Modifier.height(Space.x2))
+                    // Count, length, genre and year are facts, not buttons: one quiet line of text.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
+                        if (chips.isNotEmpty()) Text(
+                            chips.joinToString(" · "), style = Rosto.type.label, color = c.textSecondary,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        dolby?.let { DolbyBadge(it, small = true) }
                     }
                     Spacer(Modifier.height(Space.x5))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(Space.x2),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PrimaryButton(
-                            text = stringResource(R.string.play),
-                            onClick = { app.play(songs, 0) },
-                            modifier = Modifier.weight(1f),
-                            icon = R.drawable.ic_play_filled,
-                            enabled = songs.isNotEmpty(),
-                        )
-                        IconBtn(
-                            icon = R.drawable.ic_shuffle,
-                            contentDescription = stringResource(R.string.shuffle),
-                            onClick = { app.shuffle(songs) },
-                            tint = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer,
-                            container = androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer,
-                            size = 56.dp,
-                            iconSize = 22.dp,
-                            enabled = songs.isNotEmpty(),
-                        )
-                    }
-                    val bio = artistInfo?.bio.orEmpty()
-                    // Already there when it was saved before; a biography that arrives later unfolds
-                    // in 200 ms instead of pushing the songs down in one jump.
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = bio.isNotEmpty(),
-                        enter = androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()) +
-                    androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                    ) {
-                        Column {
-                            Spacer(Modifier.height(Space.x4))
-                            Biography(bio, artistInfo?.bioUrl.orEmpty())
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
+                        PrimaryButton(stringResource(R.string.play), { app.play(songs, 0) }, Modifier.weight(1f), icon = R.drawable.ic_play_filled, enabled = songs.isNotEmpty())
+                        SecondaryButton(stringResource(if (isArtist) R.string.shuffle_play else R.string.shuffle), { app.shuffle(songs) }, Modifier.weight(1f), icon = R.drawable.ic_shuffle)
                     }
                     Spacer(Modifier.height(Space.x4))
                 }
-                SectionHeader(stringResource(R.string.tab_songs))
+                // The artist's next dates come first, right under the buttons.
+                if (isArtist && concerts.isNotEmpty()) {
+                    com.rostomusic.app.ui.collection.ConcertsSection(ui.name, concerts, onSeeAll = { nav.go(Routes.artistConcerts(vm.key)) })
+                    Spacer(Modifier.height(Space.x4))
+                }
+                if (isArtist) SectionHeader(
+                    stringResource(R.string.top_songs),
+                    onSeeAll = if (ranked.size > 5) ({ nav.go(Routes.artistSongs(vm.key)) }) else null,
+                ) else SectionHeader(stringResource(R.string.tab_songs))
             }
             if (ui.loaded && songs.isEmpty()) {
                 item(key = "empty") {
@@ -398,33 +460,62 @@ fun CollectionScreen(nav: NavController) {
                     )
                 }
             }
-            itemsIndexed(ui.rows, key = { i, r -> r.entryId ?: "${r.song.id}-$i" }) { i, row ->
+            itemsIndexed(shownRows, key = { i, r -> r.entryId ?: "${r.song.id}-$i" }) { i, row ->
                 val s = row.song
-                SongRow(
-                    s,
-                    if (isAlbum) formatDuration(s.duration) + if (s.artist.isNotEmpty() && s.artist != first?.albumArtist?.ifEmpty { first.artist }) " · ${s.artist}" else ""
-                    else songSubtitle(s, settings.rowSubtitle),
-                    onClick = { app.play(songs, i) },
-                    isCurrent = state.song?.id == s.id, isPlaying = state.isPlaying,
-                    number = if (isAlbum) (s.track.takeIf { it > 0 } ?: (i + 1)) else null,
-                    onAdd = { app.enqueue(listOf(s)) },
-                    onMore = { app.songMenu.value = SongMenu(s, row.entryId) },
-                    modifier = Modifier.stagger(stagger, i),
-                )
+                androidx.compose.runtime.CompositionLocalProvider(com.rostomusic.app.core.design.LocalQualityVaries provides qualityVaries) {
+                    // Same card as the library: one segmented group, artist · length under the title.
+                    val play = { if (isArtist) app.play(ranked.map { it.song }, i) else app.play(songs, i) }
+                    com.rostomusic.app.ui.library.LibrarySongCard(
+                        s, first = i == 0, last = i == shownRows.lastIndex,
+                        isCurrent = state.song?.id == s.id, isPlaying = state.isPlaying,
+                        onClick = play, onPlay = play, onMenu = { app.songMenu.value = SongMenu(s, row.entryId) },
+                        modifier = Modifier.stagger(stagger, i).padding(bottom = 2.dp),
+                        showQuality = qualityVaries, showDate = false, detail = formatDuration(s.duration),
+                    )
+                }
             }
-            if (ui.albums.isNotEmpty()) {
+            if (fullAlbums.isNotEmpty()) {
                 item(key = "albums") {
                     Spacer(Modifier.height(Space.x4))
-                    SectionHeader(stringResource(R.string.tab_albums))
+                    SectionHeader(
+                        stringResource(R.string.tab_albums),
+                        onSeeAll = if (isArtist) ({ nav.go(Routes.artistAlbums(vm.key)) }) else null,
+                    )
                     LazyRow(contentPadding = PaddingValues(horizontal = Space.screen), horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
-                        items(ui.albums, key = { it.id }) { a ->
+                        items(fullAlbums, key = { it.id }) { a ->
                             MediaTile(
                                 a.id, a.title, a.title.ifEmpty { stringResource(R.string.unknown_album) }, if (a.year > 0) a.year.toString() else "",
-                                onClick = { nav.navigate(Routes.collection(CollectionType.ALBUM, a.id.toString())) }, width = 152.dp,
+                                onClick = { nav.go(Routes.collection(CollectionType.ALBUM, a.id.toString())) }, width = 148.dp,
+                                sharedKey = com.rostomusic.app.core.design.coverKey(CollectionType.ALBUM, a.id.toString()),
+                                motionSong = if (isArtist) ui.songs.firstOrNull { it.albumId == a.id } else null,
+                            )
+                        }
+                    }
+                }
+            }
+            if (singles.isNotEmpty()) {
+                item(key = "singles") {
+                    Spacer(Modifier.height(Space.x4))
+                    SectionHeader(stringResource(R.string.singles))
+                    LazyRow(contentPadding = PaddingValues(horizontal = Space.screen), horizontalArrangement = Arrangement.spacedBy(Space.x3)) {
+                        items(singles, key = { it.id }) { a ->
+                            MediaTile(
+                                a.id, a.title, a.title.replace(Regex("""\s*-\s*single\s*$""", RegexOption.IGNORE_CASE), "").ifEmpty { stringResource(R.string.unknown_album) },
+                                if (a.year > 0) a.year.toString() else "",
+                                onClick = { nav.go(Routes.collection(CollectionType.ALBUM, a.id.toString())) }, width = 112.dp,
                                 sharedKey = com.rostomusic.app.core.design.coverKey(CollectionType.ALBUM, a.id.toString()),
                             )
                         }
                     }
+                }
+            }
+            val bio = artistInfo?.bio.orEmpty()
+            if (bio.isNotEmpty()) {
+                // About the artist: last, once the music is on screen.
+                item(key = "bio") {
+                    Spacer(Modifier.height(Space.x4))
+                    SectionHeader(stringResource(R.string.about_artist))
+                    Box(Modifier.padding(horizontal = Space.screen)) { Biography(bio, artistInfo?.bioUrl.orEmpty()) }
                 }
             }
         }
@@ -459,6 +550,12 @@ fun CollectionScreen(nav: NavController) {
                 SheetItem(R.drawable.ic_list_end, stringResource(R.string.add_all_to_queue), { menu = false; app.enqueue(songs) })
                 SheetItem(R.drawable.ic_list_plus, stringResource(R.string.add_to_playlist), { menu = false; if (songs.isNotEmpty()) app.playlistPicker.value = songs })
                 SheetItem(R.drawable.ic_file_up, stringResource(R.string.export_m3u), { menu = false; exporter.launch("$title.m3u8") })
+                if (isAlbum && songs.isNotEmpty()) {
+                    SheetItem(R.drawable.ic_cloud_download, stringResource(R.string.fill_menu), {
+                        menu = false
+                        vm.key.toLongOrNull()?.let { nav.go(Routes.fill("album", it)) }
+                    })
+                }
                 val pin = "${vm.type}:${vm.key}"
                 val pinned = remember(settings.homeLayout) { pin in com.rostomusic.app.domain.HomeConfig.decode(settings.homeLayout).pins }
                 SheetItem(
@@ -503,12 +600,18 @@ fun CollectionScreen(nav: NavController) {
 
 /** Large picture at the top that fades into the page, with the name set over its lower part. */
 @Composable
-private fun Banner(title: String, imageUrl: String?, albumId: Long?, first: Song?, mosaic: List<Song>?, sharedKey: String? = null) {
+private fun Banner(
+    title: String, imageUrl: String?, albumId: Long?, first: Song?, mosaic: List<Song>?, sharedKey: String? = null,
+    motion: com.rostomusic.app.ui.common.MotionState = com.rostomusic.app.ui.common.MotionState(null, false),
+) {
     val c = Rosto.colors
+    val app = LocalApp.current
     Box(Modifier.fillMaxWidth().height(400.dp)) {
       // Never a music-note placeholder here: while a picture loads, the banner is the page's colour.
       Box(Modifier.sharedCover(sharedKey).fillMaxSize()) {
         when {
+            // An animation (or one still being looked up) takes the place of the picture.
+            !motion.showStill -> Unit
             imageUrl != null -> BannerImage(imageUrl, Modifier.fillMaxSize())
             albumId != null -> CoverArt(albumId, title, Modifier.fillMaxSize(), radius = 0.dp, banner = true)
             mosaic == null -> Unit
@@ -521,6 +624,8 @@ private fun Banner(title: String, imageUrl: String?, albumId: Long?, first: Song
             first != null -> CoverArt(first, Modifier.fillMaxSize(), radius = 0.dp, banner = true)
             else -> Unit
         }
+        // Animated cover or portrait, over the still picture once its first frame is ready.
+        com.rostomusic.app.ui.common.MotionLayer(motion)
       }
         Box(
             Modifier.fillMaxSize().background(
@@ -567,8 +672,8 @@ private fun Biography(text: String, url: String, modifier: Modifier = Modifier) 
             }
             Spacer(Modifier.weight(1f))
             Text(
-                stringResource(if (expanded) R.string.less else R.string.more).uppercase(), style = Rosto.type.label.copy(fontWeight = FontWeight.ExtraBold),
-                color = c.textPrimary, modifier = Modifier.padding(vertical = Space.x2),
+                stringResource(if (expanded) R.string.less else R.string.more), style = Rosto.type.label,
+                color = c.accentText, modifier = Modifier.padding(vertical = Space.x2),
             )
         }
     }

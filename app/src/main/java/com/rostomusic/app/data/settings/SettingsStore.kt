@@ -20,7 +20,7 @@ import javax.inject.Singleton
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("settings")
 
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ThemeMode { SYSTEM, LIGHT, DARK, DUSK, OLED }
 enum class PlayerVisual { COVER, VINYL }
 enum class ProgressStyle { LINE, WAVE }
 enum class RowSubtitle { ARTIST_DURATION, ARTIST, ARTIST_ALBUM }
@@ -34,7 +34,12 @@ data class Settings(
     val progressStyle: ProgressStyle = ProgressStyle.LINE,
     val rowSubtitle: RowSubtitle = RowSubtitle.ARTIST_DURATION,
     val showRemaining: Boolean = false,
+    val motionArtwork: Boolean = true,
+    val motionWifiOnly: Boolean = true,
+    /** Room for animated covers on the phone, in MB (0: no limit). */
+    val motionCacheMb: Int = 1000,
     val haptics: Boolean = true,
+    val smoothDisplay: Boolean = true,
     /** Material You: colours taken from the wallpaper (Android 12 and later). */
     val dynamicColor: Boolean = false,
     val minDurationSec: Int = 30,
@@ -52,6 +57,8 @@ data class Settings(
     val artistInfoOnline: Boolean = true,
     val lrcTreeUri: String = "",
     val eqEnabled: Boolean = false,
+    /** Bit-perfect to a USB DAC (see BitPerfect). */
+    val bitPerfect: Boolean = false,
     val eqBands: String = "",
     val eqPreset: String = "flat",
     val bassBoost: Int = 0,
@@ -73,7 +80,11 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
         val progressStyle = stringPreferencesKey("progress_style")
         val rowSubtitle = stringPreferencesKey("row_subtitle")
         val showRemaining = booleanPreferencesKey("show_remaining")
+        val motionArtwork = booleanPreferencesKey("motion_artwork")
+        val motionWifiOnly = booleanPreferencesKey("motion_wifi_only")
+        val motionCacheMb = androidx.datastore.preferences.core.intPreferencesKey("motion_cache_mb")
         val haptics = booleanPreferencesKey("haptics")
+        val smoothDisplay = booleanPreferencesKey("smooth_display")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val minDurationSec = intPreferencesKey("min_duration")
         val excludedFolders = stringSetPreferencesKey("excluded_folders")
@@ -90,6 +101,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
         val artistInfoOnline = booleanPreferencesKey("artist_info_online")
         val lrcTreeUri = stringPreferencesKey("lrc_tree_uri")
         val eqEnabled = booleanPreferencesKey("eq_enabled")
+        val bitPerfect = booleanPreferencesKey("bit_perfect")
         val eqBands = stringPreferencesKey("eq_bands")
         val eqPreset = stringPreferencesKey("eq_preset")
         val bassBoost = intPreferencesKey("bass_boost")
@@ -111,7 +123,11 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             progressStyle = enumOr(p[K.progressStyle], d.progressStyle),
             rowSubtitle = enumOr(p[K.rowSubtitle], d.rowSubtitle),
             showRemaining = p[K.showRemaining] ?: d.showRemaining,
+            motionArtwork = p[K.motionArtwork] ?: d.motionArtwork,
+            motionWifiOnly = p[K.motionWifiOnly] ?: d.motionWifiOnly,
+            motionCacheMb = p[K.motionCacheMb] ?: d.motionCacheMb,
             haptics = p[K.haptics] ?: d.haptics,
+            smoothDisplay = p[K.smoothDisplay] ?: d.smoothDisplay,
             dynamicColor = p[K.dynamicColor] ?: d.dynamicColor,
             minDurationSec = p[K.minDurationSec] ?: d.minDurationSec,
             excludedFolders = p[K.excludedFolders] ?: d.excludedFolders,
@@ -137,6 +153,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             lastPosition = p[K.lastPosition] ?: d.lastPosition,
             searchHistory = (p[K.searchHistory] ?: "").split('\n').filter { it.isNotBlank() },
             homeLayout = p[K.homeLayout] ?: d.homeLayout,
+            bitPerfect = p[K.bitPerfect] ?: d.bitPerfect,
         )
     }
 
@@ -153,13 +170,18 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
     suspend fun setProgressStyle(v: ProgressStyle) = edit { it[K.progressStyle] = v.name }
     suspend fun setRowSubtitle(v: RowSubtitle) = edit { it[K.rowSubtitle] = v.name }
     suspend fun setShowRemaining(v: Boolean) = edit { it[K.showRemaining] = v }
+    suspend fun setMotionArtwork(v: Boolean) = edit { it[K.motionArtwork] = v }
+    suspend fun setMotionWifiOnly(v: Boolean) = edit { it[K.motionWifiOnly] = v }
+    suspend fun setMotionCacheMb(v: Int) = edit { it[K.motionCacheMb] = v }
     suspend fun setHaptics(v: Boolean) = edit { it[K.haptics] = v }
+    suspend fun setSmoothDisplay(v: Boolean) = edit { it[K.smoothDisplay] = v }
     suspend fun setDynamicColor(v: Boolean) = edit { it[K.dynamicColor] = v }
     suspend fun setMinDuration(v: Int) = edit { it[K.minDurationSec] = v }
     suspend fun setExcludedFolders(v: Set<String>) = edit { it[K.excludedFolders] = v }
     suspend fun setFadeSec(v: Int) = edit { it[K.fadeSec] = v }
     suspend fun setSpeed(v: Float) = edit { it[K.speed] = v }
     suspend fun setReplayGain(v: Boolean) = edit { it[K.replayGain] = v }
+    suspend fun setBitPerfect(v: Boolean) = edit { it[K.bitPerfect] = v }
     suspend fun setPreampDb(v: Float) = edit { it[K.preampDb] = v }
     suspend fun setResumeOnStart(v: Boolean) = edit { it[K.resumeOnStart] = v }
     suspend fun setLyricsScale(v: Float) = edit { it[K.lyricsScale] = v }

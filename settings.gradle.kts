@@ -23,3 +23,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Rostomusic"
 include(":app")
+include(":baselineprofile")

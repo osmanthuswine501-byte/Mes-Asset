@@ -125,9 +125,13 @@ class LibraryRepository @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val artists: StateFlow<List<Artist>> = songs.map { list ->
-        list.groupBy { it.artist }.map { (name, s) ->
-            Artist(name, s.size, s.distinctBy { it.albumId }.size, s.first().albumId)
-        }.sortedBy { it.name.lowercase() }
+        // A song with several artists counts once for each of them (see ArtistNames).
+        list.flatMap { s -> com.rostomusic.app.domain.ArtistNames.split(s.artist).map { it to s } }
+            .groupBy { it.first.lowercase() }
+            .map { (_, pairs) ->
+                val s = pairs.map { it.second }.distinctBy { it.id }
+                Artist(pairs.first().first, s.size, s.distinctBy { it.albumId }.size, s.first().albumId)
+            }.sortedBy { it.name.lowercase() }
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val genres: StateFlow<List<Genre>> = songs.map { list ->
@@ -208,6 +212,15 @@ class LibraryRepository @Inject constructor(
 
     suspend fun setFavorite(id: Long, favorite: Boolean) = db.songs().setFavorite(id, favorite)
 
+    /** Ids of the albums marked as favourite. */
+    val favoriteAlbums: StateFlow<Set<Long>> = db.albumFavorites().observeIds().map { it.toSet() }
+        .stateIn(scope, SharingStarted.Eagerly, emptySet())
+
+    suspend fun setAlbumFavorite(albumId: Long, favorite: Boolean) {
+        if (favorite) db.albumFavorites().add(com.rostomusic.app.data.db.AlbumFavorite(albumId, System.currentTimeMillis()))
+        else db.albumFavorites().remove(albumId)
+    }
+
     suspend fun recordPlay(songId: Long, listenedMs: Long, counted: Boolean) {
         val now = System.currentTimeMillis()
         db.songs().recordPlay(songId, now, listenedMs, if (counted) 1 else 0)
@@ -234,7 +247,7 @@ class LibraryRepository @Inject constructor(
     /** Album and artist songs in page order; shared by the flow and [collectionSnapshot] so both agree. */
     private fun sortedCollection(type: String, key: String, l: List<Song>): List<Song> = when (type) {
         CollectionType.ALBUM -> l.filter { it.albumId == key.toLongOrNull() }.sortedWith(compareBy({ it.disc }, { it.track }, { it.title.lowercase() }))
-        else -> l.filter { it.artist == key }.sortedWith(compareBy({ it.album.lowercase() }, { it.disc }, { it.track }))
+        else -> l.filter { com.rostomusic.app.domain.ArtistNames.has(it.artist, key) }.sortedWith(compareBy({ it.album.lowercase() }, { it.disc }, { it.track }))
     }
 
     /** An album or artist page's songs right now, in the same order as [collectionSongs]. */
@@ -245,7 +258,7 @@ class LibraryRepository @Inject constructor(
         val all = songs.value
         return when (type) {
             CollectionType.ALBUM -> all.filter { it.albumId == key.toLongOrNull() }.sortedWith(compareBy({ it.disc }, { it.track }))
-            CollectionType.ARTIST -> all.filter { it.artist == key }
+            CollectionType.ARTIST -> all.filter { com.rostomusic.app.domain.ArtistNames.has(it.artist, key) }
             CollectionType.GENRE -> all.filter { it.genre == key }
             CollectionType.FOLDER -> all.filter { it.folder == key }
             CollectionType.PLAYLIST -> songsOf(playlists.value.firstOrNull { it.id == key.toLongOrNull() }?.songIds.orEmpty())

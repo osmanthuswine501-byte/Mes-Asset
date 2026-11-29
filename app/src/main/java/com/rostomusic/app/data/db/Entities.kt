@@ -142,3 +142,10 @@ data class SongQuality(
     /** Marked explicit in its tags: shows the "E" badge. */
     @ColumnInfo(defaultValue = "0") val explicit: Boolean = false,
 )
+
+/** An album the user marked as favourite (its own mark: the album's songs keep theirs). */
+@Entity(tableName = "album_favorites")
+data class AlbumFavorite(
+    @PrimaryKey val albumId: Long,
+    val addedAt: Long,
+)

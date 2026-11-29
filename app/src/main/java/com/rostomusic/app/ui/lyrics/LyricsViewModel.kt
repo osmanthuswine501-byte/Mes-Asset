@@ -31,6 +31,7 @@ class LyricsViewModel @Inject constructor(
     private val repo: LyricsRepository,
     private val player: PlayerConnection,
     private val library: LibraryRepository,
+    private val translator: com.rostomusic.app.data.repo.LyricsTranslator,
 ) : ViewModel() {
     private val _loaded = MutableStateFlow<LoadedLyrics?>(null)
     /** Null while loading. */
@@ -54,6 +55,53 @@ class LyricsViewModel @Inject constructor(
 
     fun refresh() {
         reload.value++
+    }
+
+    /** Translation shown under each line: off, being made, ready, or why there is none. */
+    sealed interface TranslationUi {
+        data object Off : TranslationUi
+        data object Working : TranslationUi
+        data class Ready(val value: com.rostomusic.app.data.repo.LyricsTranslation) : TranslationUi
+        data class Failed(val issue: com.rostomusic.app.data.repo.TranslationIssue) : TranslationUi
+    }
+
+    private val _translation = MutableStateFlow<TranslationUi>(TranslationUi.Off)
+    val translation: StateFlow<TranslationUi> = _translation
+    private var translateJob: kotlinx.coroutines.Job? = null
+
+    init {
+        // A new song (or new lyrics) keeps the translation on, and translates the new lines.
+        viewModelScope.launch {
+            _loaded.collect { l ->
+                if (_translation.value != TranslationUi.Off) { if (l == null || l.lyrics.isEmpty) _translation.value = TranslationUi.Working else startTranslation(l) }
+            }
+        }
+    }
+
+    fun toggleTranslation() {
+        if (_translation.value != TranslationUi.Off) {
+            translateJob?.cancel()
+            _translation.value = TranslationUi.Off
+        } else {
+            _translation.value = TranslationUi.Working
+            _loaded.value?.takeIf { !it.lyrics.isEmpty }?.let { startTranslation(it) }
+        }
+    }
+
+    private fun startTranslation(l: LoadedLyrics) {
+        translateJob?.cancel()
+        _translation.value = TranslationUi.Working
+        translateJob = viewModelScope.launch {
+            _translation.value = try {
+                TranslationUi.Ready(translator.translate(l.songId, l.lyrics.lines))
+            } catch (e: com.rostomusic.app.data.repo.TranslationException) {
+                TranslationUi.Failed(e.issue)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TranslationUi.Failed(com.rostomusic.app.data.repo.TranslationIssue.OFFLINE)
+            }
+        }
     }
 
     fun nudgeOffset(deltaMs: Long) {

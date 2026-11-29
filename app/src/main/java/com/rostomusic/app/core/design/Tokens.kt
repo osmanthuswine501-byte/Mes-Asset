@@ -10,7 +10,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.rostomusic.app.R
 
 /** Every colour used by the app. Screens never hard-code a colour. */
@@ -34,114 +33,43 @@ data class RostoColors(
     /** Material 3 Expressive tonal container: selected pills, tonal buttons, the tab indicator. */
     val accentContainer: Color = Color.Transparent,
     val onAccentContainer: Color = Color.Transparent,
-    /** 5-level M3 Expressive surface container hierarchy. */
-    val surfaceContainerLowest: Color = background,
-    val surfaceContainerLow: Color = card,
-    val surfaceContainer: Color = card,
-    val surfaceContainerHigh: Color = surfaceAlt,
-    val surfaceContainerHighest: Color = surfaceAlt,
-    /** Distinct secondary & tertiary HCT roles. */
-    val secondary: Color = accent,
-    val onSecondary: Color = onAccent,
-    val secondaryContainer: Color = accentContainer,
-    val onSecondaryContainer: Color = onAccentContainer,
-    val tertiary: Color = accent,
-    val onTertiary: Color = onAccent,
-    val tertiaryContainer: Color = accentContainer,
-    val onTertiaryContainer: Color = onAccentContainer,
 )
 
-@Deprecated("Migré vers MaterialTheme.colorScheme (Dynamic Color)")
 object Palette {
     val InkDark = Color(0xFF14151A)
     /** Dark theme text (ui-ux-pro-max music palette, foreground). */
     val InkLight = Color(0xFFF8FAFC)
     /** Play green, the one accent of the app (ui-ux-pro-max music palette, accent). */
     val DefaultAccent = Color(0xFF22C55E)
-    val AccentPresets = listOf(
-        Color(0xFFFF4A1C), // Orange corail
-        Color(0xFF22C55E), // Vert émeraude
-        Color(0xFFC2378F), // Magenta
-        Color(0xFF3B9EFF), // Bleu azur
-        Color(0xFF8B5CF6), // Violet améthyste
-        Color(0xFF14B8A6), // Turquoise / Teal
-        Color(0xFFF59E0B), // Or ambré
-        Color(0xFFF43F5E), // Rose carmin
-        Color(0xFF6366F1), // Indigo profond
-        Color(0xFF84CC16), // Citron vert
-        Color(0xFF06B6D4), // Cyan électrique
-        Color(0xFFEC4899), // Rose bonbon
-    )
-
-    /** Convertit un [Color] en teinte Material 3 harmonisée (saturation et luminosité maîtrisées). */
-    fun m3Tone(seed: Color, lightness: Float, maxSaturation: Float, minSaturation: Float = 0f): Color {
-        val hsl = FloatArray(3)
-        androidx.core.graphics.ColorUtils.colorToHSL(
-            android.graphics.Color.argb(
-                255,
-                (seed.red * 255f).toInt().coerceIn(0, 255),
-                (seed.green * 255f).toInt().coerceIn(0, 255),
-                (seed.blue * 255f).toInt().coerceIn(0, 255),
-            ),
-            hsl,
-        )
-        hsl[1] = hsl[1].coerceIn(minSaturation, maxSaturation)
-        hsl[2] = lightness.coerceIn(0f, 1f)
-        return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
-    }
+    val AccentPresets = listOf(Color(0xFFFF4A1C), Color(0xFF22C55E), Color(0xFFC2378F), Color(0xFF3B9EFF))
 
     fun colors(dark: Boolean, accent: Color): RostoColors {
-        // Palette tonale Material 3 complète dérivée d'une seule graine (zéro couleur criarde ou dépareillée)
-        val primary = if (dark) m3Tone(accent, 0.78f, 0.72f, 0.40f) else m3Tone(accent, 0.42f, 0.72f, 0.42f)
-        val onPrimary = onColor(primary)
-        val bg = if (dark) m3Tone(accent, 0.08f, 0.22f) else m3Tone(accent, 0.96f, 0.20f)
-        val text = if (dark) Color(0xFFF3F4F8) else Color(0xFF16181D)
-        val scLowest = if (dark) m3Tone(accent, 0.05f, 0.20f) else Color(0xFFFFFFFF)
-        val scLow = if (dark) m3Tone(accent, 0.11f, 0.22f) else m3Tone(accent, 0.94f, 0.22f)
-        val card = if (dark) m3Tone(accent, 0.14f, 0.24f) else m3Tone(accent, 0.92f, 0.24f)
-        val scHigh = if (dark) m3Tone(accent, 0.18f, 0.26f) else m3Tone(accent, 0.89f, 0.24f)
-        val surfaceAlt = if (dark) m3Tone(accent, 0.22f, 0.28f) else m3Tone(accent, 0.86f, 0.26f)
-        val container = if (dark) m3Tone(accent, 0.27f, 0.46f, 0.25f) else m3Tone(accent, 0.86f, 0.48f, 0.28f)
-        val onContainer = if (dark) m3Tone(accent, 0.92f, 0.35f) else m3Tone(accent, 0.16f, 0.55f)
-        val secHue = shiftHue(accent, 22f, satScale = 0.70f)
-        val sec = if (dark) m3Tone(secHue, 0.74f, 0.50f) else m3Tone(secHue, 0.46f, 0.50f)
-        val secCont = if (dark) m3Tone(secHue, 0.24f, 0.36f, 0.18f) else m3Tone(secHue, 0.87f, 0.36f, 0.20f)
-        val onSecCont = if (dark) m3Tone(secHue, 0.90f, 0.30f) else m3Tone(secHue, 0.18f, 0.45f)
-        val tertHue = shiftHue(accent, 55f, satScale = 0.75f)
-        val tert = if (dark) m3Tone(tertHue, 0.76f, 0.55f) else m3Tone(tertHue, 0.45f, 0.55f)
-        val tertCont = if (dark) m3Tone(tertHue, 0.25f, 0.38f) else m3Tone(tertHue, 0.88f, 0.38f)
-        val onTertCont = if (dark) m3Tone(tertHue, 0.90f, 0.30f) else m3Tone(tertHue, 0.18f, 0.45f)
-
+        // Dark is the reference look (ui-ux-pro-max, music: deep background so the covers stand out).
+        val bg = if (dark) Color(0xFF0F0F23) else Color(0xFFF5F6FA)
+        val text = if (dark) InkLight else InkDark
+        // Expressive tonal surfaces: the accent leaks a little into cards and containers (4 % and 10 %),
+        // the page itself stays neutral so covers carry the colour.
+        val card = tint(if (dark) Color(0xFF1B1B30) else Color(0xFFFFFFFF), accent, 0.04f)
+        val surfaceAlt = tint(if (dark) Color(0xFF27273B) else Color(0xFFECEEF4), accent, 0.10f)
+        val container = tint(if (dark) Color(0xFF27273B) else Color(0xFFECEEF4), accent, if (dark) 0.30f else 0.26f)
         return RostoColors(
             background = bg,
             card = card,
             surfaceAlt = surfaceAlt,
             textPrimary = text,
-            textSecondary = if (dark) m3Tone(accent, 0.74f, 0.14f) else m3Tone(accent, 0.34f, 0.16f),
-            textMuted = if (dark) m3Tone(accent, 0.62f, 0.12f) else m3Tone(accent, 0.44f, 0.14f),
-            hairline = text.copy(alpha = 0.10f),
-            accent = primary,
-            onAccent = onPrimary,
-            accentText = readableOn(primary, bg),
-            danger = if (dark) Color(0xFFFFB4AB) else Color(0xFFBA1A1A),
+            textSecondary = if (dark) Color(0xFF94A3B8) else Color(0xFF4C5060),
+            // 5:1 on the dark background, so small captions stay readable.
+            textMuted = if (dark) Color(0xFF8590A6) else Color(0xFF6B6F7E),
+            hairline = text.copy(alpha = 0.08f),
+            accent = accent,
+            onAccent = onColor(accent),
+            accentText = readableOn(accent, bg),
+            danger = if (dark) Color(0xFFFF6B6B) else Color(0xFFC62F2F),
             vinyl = if (dark) Color(0xFF0A0A0C) else Color(0xFF17181D),
             vinylGroove = Color(0xFFFFFFFF).copy(alpha = if (dark) 0.07f else 0.09f),
             isDark = dark,
             accentContainer = container,
-            onAccentContainer = onContainer,
-            surfaceContainerLowest = scLowest,
-            surfaceContainerLow = scLow,
-            surfaceContainer = card,
-            surfaceContainerHigh = scHigh,
-            surfaceContainerHighest = surfaceAlt,
-            secondary = sec,
-            onSecondary = onColor(sec),
-            secondaryContainer = secCont,
-            onSecondaryContainer = onSecCont,
-            tertiary = tert,
-            onTertiary = onColor(tert),
-            tertiaryContainer = tertCont,
-            onTertiaryContainer = onTertCont,
+            onAccentContainer = if (dark) InkLight else InkDark,
         )
     }
 
@@ -153,14 +81,16 @@ object Palette {
      * a tinted background, lighter cards, tinted pills and the wallpaper's main colour as accent.
      */
     fun dynamic(s: androidx.compose.material3.ColorScheme, dark: Boolean): RostoColors {
-        val bg = if (dark) s.surface else s.surfaceContainer
+        // Tonal hierarchy: page on surface, cards one step up (surfaceContainerHigh); the dock uses surfaceContainer (level 2).
+        val bg = s.surface
         return RostoColors(
             background = bg,
-            card = if (dark) s.surfaceContainer else s.surfaceContainerLowest,
+            card = s.surfaceContainerHigh,
             surfaceAlt = s.secondaryContainer,
             textPrimary = s.onSurface,
             textSecondary = s.onSurfaceVariant,
-            textMuted = s.outline,
+            // Low-emphasis text is on-surface-variant (outline is for borders, under 4.5:1 on small text).
+            textMuted = s.onSurfaceVariant,
             hairline = s.onSurface.copy(alpha = 0.08f),
             accent = s.primary,
             onAccent = s.onPrimary,
@@ -171,19 +101,6 @@ object Palette {
             isDark = dark,
             accentContainer = s.primaryContainer,
             onAccentContainer = s.onPrimaryContainer,
-            surfaceContainerLowest = s.surfaceContainerLowest,
-            surfaceContainerLow = s.surfaceContainerLow,
-            surfaceContainer = s.surfaceContainer,
-            surfaceContainerHigh = s.surfaceContainerHigh,
-            surfaceContainerHighest = s.surfaceContainerHighest,
-            secondary = s.secondary,
-            onSecondary = s.onSecondary,
-            secondaryContainer = s.secondaryContainer,
-            onSecondaryContainer = s.onSecondaryContainer,
-            tertiary = s.tertiary,
-            onTertiary = s.onTertiary,
-            tertiaryContainer = s.tertiaryContainer,
-            onTertiaryContainer = s.onTertiaryContainer,
         )
     }
 
@@ -215,19 +132,6 @@ object Palette {
 
     /** Soft, stable colour for a genre chip or a missing cover. */
     fun hueOf(seed: String): Float = ((seed.lowercase().hashCode() % 360) + 360) % 360f
-
-    fun shiftHue(color: Color, degrees: Float, satScale: Float = 1f): Color {
-        val hsv = FloatArray(3)
-        android.graphics.Color.RGBToHSV(
-            (color.red * 255f).toInt(),
-            (color.green * 255f).toInt(),
-            (color.blue * 255f).toInt(),
-            hsv
-        )
-        hsv[0] = (hsv[0] + degrees) % 360f
-        hsv[1] = (hsv[1] * satScale).coerceIn(0f, 1f)
-        return Color(android.graphics.Color.HSVToColor(hsv))
-    }
 }
 
 /** Spacing follows a 4dp grid with 8dp as the main step. */
@@ -241,7 +145,7 @@ object Space {
     val x8 = 32.dp
     val x10 = 40.dp
     val x12 = 48.dp
-    val screen = 16.dp
+    val screen = 20.dp
     val touch = 48.dp
 }
 
@@ -268,11 +172,11 @@ object CoverSize {
     /** Queue and dense lists. */
     val s = 40.dp
     /** Song rows and the mini-player. */
-    val m = 52.dp
+    val m = 48.dp
     /** Album list and pins. */
-    val l = 64.dp
+    val l = 56.dp
     /** Rows of covers. */
-    val xl = 160.dp
+    val xl = 148.dp
 }
 
 /** Shared see-through values, instead of numbers repeated across screens. */
@@ -283,30 +187,59 @@ object Alpha {
     const val SCRIM = 0.40f
 }
 
-val Jakarta = FontFamily(
-    Font(R.font.jakarta_regular, FontWeight.Normal),
-    Font(R.font.jakarta_medium, FontWeight.Medium),
-    Font(R.font.jakarta_semibold, FontWeight.SemiBold),
-    Font(R.font.jakarta_bold, FontWeight.Bold),
+/**
+ * Google Sans Flex (fonts.google.com, OFL 1.1, text in assets/licenses), the variable family of
+ * Google's Material 3 Expressive interfaces. The weights of the M3 scale come from the "wght" axis;
+ * "ROND" 100 gives the rounded terminals (the skill does not cover this axis). On Android 7 (no
+ * variable fonts) the regular cut is used.
+ */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun flex(weight: FontWeight): androidx.compose.ui.text.font.Font = Font(
+    resId = R.font.google_sans_flex,
+    weight = weight,
+    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(
+        androidx.compose.ui.text.font.FontVariation.weight(weight.weight),
+        androidx.compose.ui.text.font.FontVariation.Setting("ROND", 100f),
+    ),
 )
+
+val GoogleSansFlex = FontFamily(flex(FontWeight.Normal), flex(FontWeight.Medium), flex(FontWeight.SemiBold), flex(FontWeight.Bold))
 
 private val NoTrim = androidx.compose.ui.text.style.LineHeightStyle(
     androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
     androidx.compose.ui.text.style.LineHeightStyle.Trim.None,
 )
 
+/** The 30 Material 3 styles (sizes, line heights, tracking and weights untouched); only the family is Google Sans Flex. */
+private val M3Scale = androidx.compose.material3.Typography()
+
+private fun TextStyle.appFont(tabular: Boolean = false): TextStyle =
+    copy(fontFamily = GoogleSansFlex, lineHeightStyle = NoTrim, fontFeatureSettings = if (tabular) "tnum" else null)
+
+/**
+ * The app's text roles, each one a style of the Material 3 type scale (typography.md and
+ * typography-expressive.md): no size of its own, so nothing sits between two steps of the scale.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Immutable
-@Deprecated("Migré vers MaterialTheme.typography (*Emphasized)")
 data class RostoType(
-    /** Screen titles. */
-    val display: TextStyle = TextStyle(fontFamily = Jakarta, lineHeightStyle = NoTrim, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 48.sp, letterSpacing = (-0.8).sp),
-    val title: TextStyle = TextStyle(fontFamily = Jakarta, lineHeightStyle = NoTrim, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 34.sp, letterSpacing = (-0.3).sp),
-    val heading: TextStyle = TextStyle(fontFamily = Jakarta, lineHeightStyle = NoTrim, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 28.sp),
-    val body: TextStyle = TextStyle(fontFamily = Jakarta, lineHeightStyle = NoTrim, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
-    val bodyStrong: TextStyle = TextStyle(fontFamily = Jakarta, lineHeightStyle = NoTrim, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 24.sp),
+    /** Screen titles: Display Small, emphasized (36/44). */
+    val display: TextStyle = M3Scale.displaySmallEmphasized.appFont(),
+    /** Section titles: Headline Small, emphasized (24/32). */
+    val title: TextStyle = M3Scale.headlineSmallEmphasized.appFont(),
+    /** Page and sheet headings: Title Large, emphasized (22/28). */
+    val heading: TextStyle = M3Scale.titleLargeEmphasized.appFont(),
+    /** Reading text: Body Large (16/24). */
+    val body: TextStyle = M3Scale.bodyLarge.appFont(),
+    /** Row titles and actions: Title Medium, emphasized (16/24, bold). */
+    val bodyStrong: TextStyle = M3Scale.titleMediumEmphasized.appFont(),
     // Figures keep a fixed width ("tnum") so times and counters never shift while they change.
-    val label: TextStyle = TextStyle(fontFamily = Jakarta, lineHeightStyle = NoTrim, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 20.sp, fontFeatureSettings = "tnum"),
-    val caption: TextStyle = TextStyle(fontFamily = Jakarta, lineHeightStyle = NoTrim, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
+    /** Second lines and buttons: Label Large (14/20). */
+    val label: TextStyle = M3Scale.labelLarge.appFont(tabular = true),
+    /** Captions and counters: Label Medium (12/16). */
+    val caption: TextStyle = M3Scale.labelMedium.appFont(tabular = true),
+    /** Hero headline of the full player: Headline Medium, emphasized (28/36). */
+    val headline: TextStyle = M3Scale.headlineMediumEmphasized.appFont(),
 )
 
 val LocalRostoColors = staticCompositionLocalOf { Palette.colors(false, Palette.DefaultAccent) }

@@ -1,5 +1,10 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.rostomusic.app.ui.player
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
@@ -13,7 +18,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.ripple
 import androidx.compose.ui.text.font.FontWeight
@@ -49,12 +53,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -81,14 +81,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.rostomusic.app.R
 import com.rostomusic.app.data.db.Song
@@ -107,16 +104,17 @@ import com.rostomusic.app.ui.LocalApp
 import com.rostomusic.app.ui.Routes
 import kotlinx.coroutines.delay
 
-val BottomBarHeight = 80.dp
-val MiniPlayerHeight = 72.dp
+val BottomBarHeight = 64.dp
+val MiniPlayerHeight = 68.dp
 
-/** Polls the playback position a few times per second while the caller is on screen. */
+/** Polls the playback position a few times per second while the caller is on screen.
+ * While paused the position cannot move (except on seek), so it is only re-read once a second. */
 @Composable
-fun rememberPosition(player: PlayerConnection, songId: Long?): State<Long> =
-    produceState(player.position, songId) {
+fun rememberPosition(player: PlayerConnection, songId: Long?, isPlaying: Boolean = true): State<Long> =
+    produceState(player.position, songId, isPlaying) {
         while (true) {
             value = player.position
-            delay(200)
+            delay(if (isPlaying) 200 else 1000)
         }
     }
 
@@ -168,7 +166,6 @@ fun Vinyl(song: Song?, seed: String, spinning: Boolean, modifier: Modifier = Mod
 
 /** Tonearm drawn over the top right of the record; it lifts away on pause. */
 @Composable
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 fun Tonearm(onRecord: Boolean, modifier: Modifier = Modifier) {
     val c = Rosto.colors
     val reduce = LocalReduceMotion.current
@@ -200,6 +197,7 @@ private fun SeekSurface(
     onSeek: (Long) -> Unit,
     height: Dp,
     modifier: Modifier = Modifier,
+    under: @Composable androidx.compose.foundation.layout.BoxScope.(fraction: Float) -> Unit = {},
     draw: DrawScope.(fraction: Float) -> Unit,
 ) {
     var dragFraction by remember { mutableFloatStateOf(-1f) }
@@ -208,13 +206,12 @@ private fun SeekSurface(
     val currentOnSeek by rememberUpdatedState(onSeek)
     val currentDuration by rememberUpdatedState(duration)
     val description = stringResource(R.string.cd_seek)
-    Canvas(
+    Box(
         modifier
             .fillMaxWidth()
             .height(height)
             .semantics {
                 contentDescription = description
-                stateDescription = "${com.rostomusic.app.core.design.formatDuration((fraction * currentDuration).toLong())} / ${com.rostomusic.app.core.design.formatDuration(currentDuration)}"
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
                 setProgress { target ->
                     currentOnSeek((target.coerceIn(0f, 1f) * currentDuration).toLong())
@@ -238,55 +235,53 @@ private fun SeekSurface(
                     change.consume()
                     dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
                 }
-            }
-    ) { draw(fraction) }
-}
-
-@Composable
-fun LineSeekBar(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, playing: Boolean = false) {
-    val activeColor = MaterialTheme.colorScheme.primary
-    val inactiveColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    // The wave flows while playing and settles flat on pause.
-    val phase by androidx.compose.animation.core.rememberInfiniteTransition(label = "wave").animateFloat(
-        0f, 6.2831855f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.LinearEasing)), label = "phase",
-    )
-    val amplitude by androidx.compose.animation.core.animateFloatAsState(if (playing) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "amp")
-    SeekSurface(positionMs, durationMs, onSeek, 36.dp, modifier) { fraction ->
-        val y = size.height / 2
-        val track = 4.dp.toPx()
-        val pad = 6.dp.toPx()
-        val x = pad + (size.width - pad * 2) * fraction
-        val gap = 6.dp.toPx()
-        // Remaining track: straight, starts after the handle.
-        if (x + gap < size.width - pad) drawLine(inactiveColor, Offset(x + gap, y), Offset(size.width - pad, y), track, StrokeCap.Round)
-        // Played part: a gentle wave.
-        val amp = 3.dp.toPx() * amplitude
-        val wave = 20.dp.toPx()
-        val path = androidx.compose.ui.graphics.Path()
-        var px = pad
-        val end = (x - gap).coerceAtLeast(pad)
-        path.moveTo(px, y)
-        while (px < end) {
-            px = (px + 2.dp.toPx()).coerceAtMost(end)
-            // The wave grows from the line at both ends, so a short played part never shows a hook.
-            val ramp = minOf((px - pad) / wave, (end - px) / (wave / 2) + 0.0f).coerceIn(0f, 1f)
-            path.lineTo(px, y + amp * ramp * kotlin.math.sin((px - pad) / wave * 6.2831855f - phase))
-        }
-        drawPath(path, activeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = track, cap = StrokeCap.Round))
-        // Handle: a tall pill, as in the Expressive slider.
-        drawRoundRect(activeColor, Offset(x - 2.dp.toPx(), y - 11.dp.toPx()), Size(4.dp.toPx(), 22.dp.toPx()), CornerRadius(2.dp.toPx()))
-    }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        under(fraction)
+        Canvas(Modifier.matchParentSize()) { draw(fraction) }
     }
 }
 
-@Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-fun WaveSeekBar(bars: FloatArray, positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
-    val activeColor = MaterialTheme.colorScheme.primary
-    val inactiveColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+@Composable
+fun LineSeekBar(
+    positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, playing: Boolean = false,
+    active: Color = Rosto.colors.accent, track: Color = Rosto.colors.surfaceAlt,
+) {
+    // The Material wavy progress indicator (same as the mini-player); the surface keeps seek gestures and slider semantics.
+    SeekSurface(positionMs, durationMs, onSeek, 36.dp, modifier, under = { fraction ->
+        WavyProgress(fraction, playing, active, track, Modifier.fillMaxWidth())
+    }) { fraction ->
+        // Handle: a tall pill in the gap between the played part and the track, as in the Expressive slider.
+        val x = size.width * fraction
+        drawRoundRect(active, Offset((x - 2.dp.toPx()).coerceIn(0f, size.width - 4.dp.toPx()), size.height / 2 - 11.dp.toPx()), Size(4.dp.toPx(), 22.dp.toPx()), CornerRadius(2.dp.toPx()))
+    }
+}
+
+/** M3 Expressive linear wavy indicator: 4dp stroke, 3dp amplitude, 40dp wavelength, 4dp stop indicator. Flat while paused. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun WavyProgress(fraction: Float, playing: Boolean, color: Color, trackColor: Color, modifier: Modifier = Modifier) {
+    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.toPx() }, cap = StrokeCap.Round)
+    androidx.compose.material3.LinearWavyProgressIndicator(
+        progress = { fraction },
+        modifier = modifier,
+        color = color,
+        trackColor = trackColor,
+        stroke = stroke,
+        trackStroke = stroke,
+        stopSize = 4.dp,
+        amplitude = { if (playing) 1f else 0f },
+        wavelength = 40.dp,
+    )
+}
+
+@Composable
+fun WaveSeekBar(
+    bars: FloatArray, positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier,
+    active: Color = Rosto.colors.accent, track: Color = Rosto.colors.surfaceAlt,
+) {
     SeekSurface(positionMs, durationMs, onSeek, 56.dp, modifier) { fraction ->
         if (bars.isEmpty()) return@SeekSurface
         val slot = size.width / bars.size
@@ -296,18 +291,29 @@ fun WaveSeekBar(bars: FloatArray, positionMs: Long, durationMs: Long, onSeek: (L
             val x = slot * i + (slot - w) / 2
             val played = (i + 0.5f) / bars.size <= fraction
             drawRoundRect(
-                if (played) activeColor else inactiveColor,
+                if (played) active else track,
                 topLeft = Offset(x, (size.height - h) / 2),
                 size = Size(w, h),
                 cornerRadius = CornerRadius(w / 2, w / 2),
             )
         }
     }
-    }
 }
 
+/** The dock's progress line; reads the position itself so the rest of the mini player does not recompose 5 times a second. */
 @Composable
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+private fun MiniProgress(state: PlayerState, songId: Long, color: Color, track: Color, modifier: Modifier) {
+    val position by rememberPosition(LocalApp.current.player, songId, state.isPlaying)
+    val fraction = if (state.duration > 0) (position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f
+    WavyProgress(fraction, state.isPlaying, color, track, modifier)
+}
+
+/**
+ * Top part of the bottom dock: a thin straight progress line, the cover, title (with the "E" badge),
+ * artist, then Play/Pause, a circle when paused and a rounded square when playing, and Next.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
 fun MiniPlayer(
     state: PlayerState,
     sharedScope: SharedTransitionScope,
@@ -317,44 +323,33 @@ fun MiniPlayer(
     val song = state.song ?: return
     val app = LocalApp.current
     val c = Rosto.colors
-    val position by rememberPosition(app.player, song.id)
     val explicit = com.rostomusic.app.core.design.LocalSongQuality.current[song.id]?.explicit == true
+    // Play / pause and the progress follow the colour of the playing song's cover (its Material roles).
+    val tint = com.rostomusic.app.core.design.rememberPillColors(
+        song.artUri, com.rostomusic.app.core.design.PillColors(c.accentContainer, c.onAccentContainer, c.textSecondary, c.accent, c.onAccent),
+    )
     Column(
         Modifier
             .fillMaxWidth()
             .height(MiniPlayerHeight)
-            .clickable(role = Role.Button, onClick = onExpand)
             .pointerInput(Unit) {
                 var total = 0f
                 detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (total < -40f) onExpand() }) { _, dy -> total += dy }
             }
     ) {
-        val fraction = if (state.duration > 0) (position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f
-        @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-        val animatedProgress by animateFloatAsState(
-            targetValue = fraction,
-            animationSpec = if (LocalReduceMotion.current) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
-            label = "wavySync",
-        )
-        @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-        androidx.compose.material3.LinearWavyProgressIndicator(
-            progress = { animatedProgress },
-            modifier = Modifier.padding(start = Space.x6, end = Space.x6, top = Space.x2).fillMaxWidth(),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            amplitude = { if (state.isPlaying) 1f else 0f },
-            stopSize = 0.dp,
-        )
+        MiniProgress(state, song.id, tint.accent, c.surfaceAlt, Modifier.padding(start = Space.x6, end = Space.x6, top = Space.x2).fillMaxWidth())
         Row(Modifier.weight(1f).padding(start = Space.x4, end = Space.x2), verticalAlignment = Alignment.CenterVertically) {
+          // Only the cover and the title open the player; the buttons beside them are not nested inside the click.
+          Row(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClick = onExpand), verticalAlignment = Alignment.CenterVertically) {
             val coverModifier = with(sharedScope) {
-                Modifier.size(52.dp).sharedElement(rememberSharedContentState("cover"), visibilityScope)
+                Modifier.size(48.dp).sharedElement(rememberSharedContentState("cover"), visibilityScope)
             }
             CoverArt(song, coverModifier)
             Spacer(Modifier.width(Space.x3))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        song.title, style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        song.title, style = Rosto.type.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (explicit) {
@@ -362,46 +357,42 @@ fun MiniPlayer(
                         com.rostomusic.app.core.design.ExplicitBadge()
                     }
                 }
+                val openArtists = com.rostomusic.app.core.design.LocalOpenArtists.current
+                val names = androidx.compose.runtime.remember(song.artist) { com.rostomusic.app.domain.ArtistNames.split(song.artist) }
                 Text(
                     song.artist.ifEmpty { stringResource(R.string.unknown_artist) }, style = Rosto.type.label,
                     color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = if (names.isEmpty()) Modifier else Modifier.clickable(
+                        onClickLabel = stringResource(R.string.cd_open_artist), role = androidx.compose.ui.semantics.Role.Button,
+                    ) { openArtists(names) },
                 )
             }
+          }
             Spacer(Modifier.width(Space.x2))
-            PlayPauseMorph(state.isPlaying) { app.player.toggle() }
+            PlayPauseMorph(state.isPlaying, size = 48.dp, tonal = true, container = tint.container, content = tint.content) { app.player.toggle() }
             IconBtn(R.drawable.ic_skip_forward_filled, stringResource(R.string.cd_next), { app.player.next() }, tint = c.textPrimary, iconSize = 26.dp)
         }
     }
 }
 
 /** Material 3 Expressive play button: a circle when paused, morphing to a rounded square while playing. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlayPauseMorph(playing: Boolean, size: Dp = 52.dp, onClick: () -> Unit) {
+fun PlayPauseMorph(playing: Boolean, size: Dp = 52.dp, tonal: Boolean = false, container: Color? = null, content: Color? = null, onClick: () -> Unit) {
     val c = Rosto.colors
     val reduce = LocalReduceMotion.current
-    val press = remember { MutableInteractionSource() }
-    val isPressed by press.collectIsPressedAsState()
-    val pressedCorner = if (size >= 72.dp) 16.dp else 12.dp
-    val activeCorner = if (size >= 72.dp) 28.dp else size * 0.29f
-    val targetCorner = when {
-        isPressed -> pressedCorner
-        playing -> activeCorner
-        else -> size / 2
-    }
-    val corner by animateDpAsState(
-        targetValue = targetCorner,
-        animationSpec = if (reduce) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+    val corner = animateDpAsState(
+        if (playing) size * 0.3f else size / 2,
+        if (reduce) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "morph",
-    )
-    val iconSize = if (size >= 72.dp) 32.dp else size * 0.46f
+    ).value.coerceAtLeast(0.dp)
     val label = stringResource(if (playing) R.string.nav_pause else R.string.nav_play)
+    val press = remember { MutableInteractionSource() }
     Box(
-        Modifier.pressScale(press).size(size).clip(RoundedCornerShape(corner)).background(c.accent)
+        Modifier.pressScale(press).size(size).clip(RoundedCornerShape(corner)).background(container ?: if (tonal) c.accentContainer else c.accent)
             .clickable(press, androidx.compose.foundation.LocalIndication.current, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        RIcon(if (playing) R.drawable.ic_pause_filled else R.drawable.ic_play_filled, null, tint = c.onAccent, size = iconSize)
+        RIcon(if (playing) R.drawable.ic_pause_filled else R.drawable.ic_play_filled, null, tint = content ?: if (tonal) c.onAccentContainer else c.onAccent, size = size * 0.46f)
     }
 }
 
@@ -412,142 +403,103 @@ private data class NavTab(val tab: Tab, val label: Int, val icon: Int, val iconS
 
 private val NAV_TABS = listOf(
     NavTab(Tab(Routes.HOME, Routes.HOME), R.string.nav_home, R.drawable.ic_nav_home, R.drawable.ic_nav_home_filled),
-    NavTab(Tab(Routes.ALBUMS, Routes.ALBUMS), R.string.nav_albums, R.drawable.ic_nav_albums, R.drawable.ic_nav_albums_filled),
-    NavTab(Tab(Routes.SONGS, Routes.SONGS), R.string.nav_songs, R.drawable.ic_nav_songs, R.drawable.ic_nav_songs_filled),
     NavTab(Tab(Routes.LIBRARY, Routes.library()), R.string.nav_library, R.drawable.ic_nav_library, R.drawable.ic_nav_library_filled),
     NavTab(Tab(Routes.ARTISTS, Routes.ARTISTS), R.string.nav_artists, R.drawable.ic_nav_artists, R.drawable.ic_nav_artists_filled),
+    NavTab(Tab(Routes.SETTINGS, Routes.SETTINGS), R.string.nav_settings, R.drawable.ic_settings, R.drawable.ic_settings),
 )
 
+/** Material 3 Expressive short navigation bar: 64 dp, an icon above a label, the active tab in a pill. */
 @Composable
 fun BottomBar(route: String?, onNavigate: (Tab) -> Unit) {
+    val c = Rosto.colors
     val haptic = rememberHaptic()
-    androidx.compose.material3.NavigationBar(
-        modifier = Modifier.fillMaxWidth().height(BottomBarHeight),
+    // The dock behind it gives the background and the system bar padding.
+    androidx.compose.material3.ShortNavigationBar(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        tonalElevation = 0.dp,
-        windowInsets = androidx.compose.material3.NavigationBarDefaults.windowInsets,
+        contentColor = c.textPrimary,
+        windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
     ) {
         for (t in NAV_TABS) {
             val selected = route == t.tab.pattern
             val label = stringResource(t.label)
-            NavigationBarItem(
-                modifier = Modifier.padding(horizontal = 0.dp),
+            androidx.compose.material3.ShortNavigationBarItem(
                 selected = selected,
-                onClick = {
-                    if (!selected) haptic()
-                    onNavigate(t.tab)
-                },
-                icon = {
-                    RIcon(
-                        if (selected) t.iconSelected else t.icon,
-                        contentDescription = null,
-                        tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        size = 24.dp,
-                    )
-                },
+                onClick = { if (!selected) haptic(); onNavigate(t.tab) },
+                icon = { RIcon(if (selected) t.iconSelected else t.icon, null, tint = if (selected) c.textPrimary else c.textSecondary, size = 24.dp) },
                 label = {
+                    // With very large text the label shrinks to fit its column instead of being cut ("Biblioth…").
+                    val style = if (selected) MaterialTheme.typography.labelMediumEmphasized else Rosto.type.caption
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        label, style = style, maxLines = 1,
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = style.fontSize),
                     )
                 },
-                alwaysShowLabel = true,
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                colors = androidx.compose.material3.ShortNavigationBarItemDefaults.colors(
+                    selectedIconColor = c.textPrimary,
+                    selectedTextColor = c.textPrimary,
+                    selectedIndicatorColor = c.accentContainer,
+                    unselectedIconColor = c.textSecondary,
+                    unselectedTextColor = c.textSecondary,
                 ),
             )
         }
     }
 }
 
-/**
- * A tab of the bar: icon only (the name stays as its accessibility label). The selected one gets a
- * pill that stretches out from the centre behind the icon and a filled icon. The icon keeps its size
- * and place; no scale on press.
- */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+/** The same five tabs as [BottomBar], as a Material 3 navigation rail for windows 600 dp wide and more. */
 @Composable
-private fun NavItem(t: NavTab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+fun SideRail(route: String?, onNavigate: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val c = Rosto.colors
-    val reduce = LocalReduceMotion.current
     val haptic = rememberHaptic()
-    val p by animateFloatAsState(
-        if (selected) 1f else 0f,
-        if (reduce) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "tab",
-    )
-    val fade by animateFloatAsState(
-        if (selected) 1f else 0f,
-        if (reduce) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "tabFade",
-    )
-    val tint by androidx.compose.animation.animateColorAsState(
-        if (selected) c.textPrimary else c.textSecondary,
-        if (reduce) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "tabTint",
-    )
-    val label = stringResource(t.label)
-    Column(
-        modifier
-            .fillMaxHeight()
-            .selectable(
-                selected = selected,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Tab,
-            ) { if (!selected) haptic(); onClick() }
-            .semantics { contentDescription = label },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-    ) {
-        Box(Modifier.width(64.dp).height(32.dp), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.fillMaxSize()
-                    .graphicsLayer { scaleX = 0.5f + 0.5f * p; alpha = fade }
-                    .clip(CircleShape)
-                    .background(c.accentContainer)
-            )
-            RIcon(t.icon, null, Modifier.graphicsLayer { alpha = 1f - fade }, tint = tint, size = 24.dp)
-            RIcon(t.iconSelected, null, Modifier.graphicsLayer { alpha = fade }, tint = tint, size = 24.dp)
-        }
-    }
-}
-
-/** Adaptive M3 NavigationRail for Medium / Expanded window widths (>= 600dp). */
-@Composable
-fun SideNavRail(route: String?, onNavigate: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    val c = Rosto.colors
     androidx.compose.material3.NavigationRail(
         modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        containerColor = c.card,
+        contentColor = c.textPrimary,
     ) {
         Spacer(Modifier.weight(1f))
         for (t in NAV_TABS) {
             val selected = route == t.tab.pattern
-            val label = stringResource(t.label)
             androidx.compose.material3.NavigationRailItem(
                 selected = selected,
-                onClick = { onNavigate(t.tab) },
-                icon = {
-                    RIcon(
-                        if (selected) t.iconSelected else t.icon,
-                        contentDescription = label,
-                        tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else c.textSecondary,
-                        size = 24.dp,
-                    )
-                },
-                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                alwaysShowLabel = false,
+                onClick = { if (!selected) haptic(); onNavigate(t.tab) },
+                icon = { RIcon(if (selected) t.iconSelected else t.icon, null, tint = if (selected) c.textPrimary else c.textSecondary, size = 24.dp) },
+                label = { Text(stringResource(t.label), style = Rosto.type.caption, maxLines = 1) },
+                alwaysShowLabel = true,
+                colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                    selectedIconColor = c.textPrimary,
+                    selectedTextColor = c.textPrimary,
+                    indicatorColor = c.accentContainer,
+                    unselectedIconColor = c.textSecondary,
+                    unselectedTextColor = c.textSecondary,
+                ),
             )
         }
         Spacer(Modifier.weight(1f))
+    }
+}
+
+/**
+ * Phone held sideways: the tabs leave the screen and open on demand as a modal expanded navigation
+ * rail (Material 3 "hide when collapsed"), over a scrim. A tab, the scrim or back closes it.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ModalTabsRail(route: String?, state: androidx.compose.material3.WideNavigationRailState, onNavigate: (Tab) -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptic = rememberHaptic()
+    androidx.compose.material3.ModalWideNavigationRail(state = state, hideOnCollapse = true) {
+        for (t in NAV_TABS) {
+            val selected = route == t.tab.pattern
+            androidx.compose.material3.WideNavigationRailItem(
+                railExpanded = true,
+                selected = selected,
+                onClick = {
+                    if (!selected) { haptic(); onNavigate(t.tab) }
+                    scope.launch { state.collapse() }
+                },
+                icon = { RIcon(if (selected) t.iconSelected else t.icon, null, size = 24.dp) },
+                label = { Text(stringResource(t.label), maxLines = 1) },
+            )
+        }
     }
 }
