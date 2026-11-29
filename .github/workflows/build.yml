@@ -15,6 +15,9 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Apply M3 Expressive v1.14.1 patch
+        run: unzip -o app/Rostomusic-1.14.1-v58-PATCH-28-FICHIERS.zip -d .
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -25,12 +28,11 @@ jobs:
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew || true
 
-      - name: Build Debug APK with Gradle
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build Release APK with Gradle
+        run: ./gradlew assembleRelease --stacktrace
 
-      - name: Upload Debug APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: rostomusic-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-
+          name: rostomusic-release-1.14.1
+          path: app/build/outputs/apk/release/app-release.apk
