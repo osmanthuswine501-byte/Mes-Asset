@@ -21,9 +21,12 @@ jobs:
           sed -i 's/kotlinx\.coroutines\.launch/launch/g' app/src/main/java/com/rostomusic/app/core/design/Components.kt
           sed -i '/^package /a import kotlinx.coroutines.launch' app/src/main/java/com/rostomusic/app/core/design/Components.kt
 
-            - name: Apply M3 Expressive v1.14.2 patch
-        run: unzip -o app/Rostomusic-1.14.2-v59-PATCH-GITHUB.zip -d .
-
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
 
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew || true
