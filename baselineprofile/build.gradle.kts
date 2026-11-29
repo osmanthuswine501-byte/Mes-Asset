@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.library")
+    id("com.android.test")
     id("androidx.baselineprofile")
 }
 
@@ -9,6 +9,8 @@ android {
 
     defaultConfig {
         minSdk = 24
+        targetSdk = 35
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // The app this profile is generated for.
@@ -20,5 +22,4 @@ dependencies {
     // Runs the generator below on a connected device or emulator.
     implementation("androidx.benchmark:benchmark-macro-junit4:1.3.0")
     implementation("androidx.test.ext:junit:1.2.1")
-    baselineProfile(project(":app"))
 }
