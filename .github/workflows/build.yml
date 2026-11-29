@@ -16,7 +16,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Apply M3 Expressive v1.14.1 patch
-        run: unzip -o app/Rostomusic-1.14.1-v58-PATCH-28-FICHIERS.zip -d .
+        run: |
+          unzip -o app/Rostomusic-1.14.1-v58-PATCH-28-FICHIERS.zip -d .
+          sed -i 's/kotlinx\.coroutines\.launch/launch/g' app/src/main/java/com/rostomusic/app/core/design/Components.kt
+          sed -i '/^package /a import kotlinx.coroutines.launch' app/src/main/java/com/rostomusic/app/core/design/Components.kt
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
