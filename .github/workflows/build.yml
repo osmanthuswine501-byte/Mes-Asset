@@ -16,7 +16,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Apply M3 Expressive v1.14.3 patch
-        run: unzip -o app/Rostomusic-1.14.3-v60-PATCH-GITHUB.zip -d .
+        run: |
+          PATCH=$(find . -maxdepth 3 -name "*1.14.3*v60*.zip" | head -n 1)
+          echo "Applying $PATCH"
+          unzip -o "$PATCH" -d .
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
