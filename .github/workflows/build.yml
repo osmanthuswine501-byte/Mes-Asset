@@ -21,7 +21,12 @@ jobs:
           cache: gradle
 
       - name: Apply v1.16.0 patch
-        run: unzip -o Rostomusic-1.16.0-v76-PATCH-GITHUB.zip
+        run: |
+          if [ -f Rostomusic-1.16.0-v76-PATCH-GITHUB.zip ]; then
+            unzip -o Rostomusic-1.16.0-v76-PATCH-GITHUB.zip
+          else
+            unzip -o app/Rostomusic-1.16.0-v76-PATCH-GITHUB.zip
+          fi
 
       - name: Make gradlew executable
         run: chmod +x gradlew
