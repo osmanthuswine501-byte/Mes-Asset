@@ -22,11 +22,14 @@ jobs:
 
       - name: Apply v1.17.0 patch
         run: |
-          if [ -f Rostomusic-1.17.0-v86-PATCH-GITHUB.zip ]; then
-            unzip -o Rostomusic-1.17.0-v86-PATCH-GITHUB.zip
-          else
-            unzip -o app/Rostomusic-1.17.0-v86-PATCH-GITHUB.zip
+          PATCH=$(find . -name "*v86-PATCH-GITHUB*.zip" | head -n 1)
+          if [ -z "$PATCH" ]; then
+            echo "ZIP v86 introuvable. Liste des ZIP présents :"
+            find . -maxdepth 4 -name "*.zip"
+            exit 1
           fi
+          echo "Utilisation de : $PATCH"
+          unzip -o "$PATCH"
 
       - name: Make gradlew executable
         run: chmod +x gradlew
