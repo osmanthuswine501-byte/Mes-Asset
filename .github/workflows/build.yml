@@ -15,9 +15,9 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Apply M3 Expressive v1.15.0 patch
+      - name: Apply M3 Expressive v1.15.1 patch
         run: |
-          PATCH=$(find . -maxdepth 3 -name "*1.15.0*v67*.zip" | head -n 1)
+          PATCH=$(find . -maxdepth 3 -name "*1.15.1*v68*.zip" | head -n 1)
           echo "Applying $PATCH"
           unzip -o "$PATCH" -d .
 
@@ -36,4 +36,6 @@ jobs:
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
-        
+        with:
+          name: rostomusic-release-1.15.1
+          path: app/build/outputs/apk/release/app-release.apk
