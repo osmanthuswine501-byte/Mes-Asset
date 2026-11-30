@@ -20,15 +20,13 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Apply v1.17.0 patch
+      - name: Apply v1.17.1 patch
         run: |
-          PATCH=$(find . -name "*v86-PATCH-GITHUB*.zip" | head -n 1)
+          PATCH=$(find . -name "*v87-PATCH-GITHUB*.zip" | head -n 1)
           if [ -z "$PATCH" ]; then
-            echo "ZIP v86 introuvable. Liste des ZIP présents :"
-            find . -maxdepth 4 -name "*.zip"
+            echo "ZIP v87 introuvable."
             exit 1
           fi
-          echo "Utilisation de : $PATCH"
           unzip -o "$PATCH"
 
       - name: Make gradlew executable
@@ -40,5 +38,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rostomusic-1.17.0-v86-APK
+          name: Rostomusic-1.17.1-v87-APK
           path: app/build/outputs/apk/release/*.apk
