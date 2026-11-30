@@ -8,7 +8,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -20,11 +19,11 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Apply v1.17.1 patch
+      - name: Apply v1.17.2 patch
         run: |
-          PATCH=$(find . -name "*v87-PATCH-GITHUB*.zip" | head -n 1)
+          PATCH=$(find . -name "*v88-PATCH-GITHUB*.zip" | head -n 1)
           if [ -z "$PATCH" ]; then
-            echo "ZIP v87 introuvable."
+            echo "ZIP v88 introuvable."
             exit 1
           fi
           unzip -o "$PATCH"
@@ -38,5 +37,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rostomusic-1.17.1-v87-APK
+          name: Rostomusic-1.17.2-v88-APK
           path: app/build/outputs/apk/release/*.apk
