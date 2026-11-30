@@ -19,11 +19,11 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Apply v1.17.6 patch
+      - name: Apply v1.17.7 patch
         run: |
-          PATCH=$(find . -name "*v92-PATCH-GITHUB*.zip" | head -n 1)
+          PATCH=$(find . -name "*v93-PATCH-GITHUB*.zip" | head -n 1)
           if [ -z "$PATCH" ]; then
-            echo "ZIP v92 introuvable."
+            echo "ZIP v93 introuvable."
             exit 1
           fi
           unzip -o "$PATCH"
@@ -37,5 +37,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rostomusic-1.17.6-v92-APK
+          name: Rostomusic-1.17.7-v93-APK
           path: app/build/outputs/apk/release/*.apk
