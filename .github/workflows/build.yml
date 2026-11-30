@@ -20,12 +20,12 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Apply v1.16.0 patch
+      - name: Apply v1.16.3 patch
         run: |
-          if [ -f Rostomusic-1.16.0-v76-PATCH-GITHUB.zip ]; then
-            unzip -o Rostomusic-1.16.0-v76-PATCH-GITHUB.zip
+          if [ -f Rostomusic-1.16.3-v79-PATCH-GITHUB.zip ]; then
+            unzip -o Rostomusic-1.16.3-v79-PATCH-GITHUB.zip
           else
-            unzip -o app/Rostomusic-1.16.0-v76-PATCH-GITHUB.zip
+            unzip -o app/Rostomusic-1.16.3-v79-PATCH-GITHUB.zip
           fi
 
       - name: Make gradlew executable
@@ -37,5 +37,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rostomusic-1.16.0-v76-APK
+          name: Rostomusic-1.16.3-v79-APK
           path: app/build/outputs/apk/release/*.apk
