@@ -2,9 +2,7 @@ name: Build Rostomusic APK
 
 on:
   push:
-    branches: [ "main", "master" ]
-  pull_request:
-    branches: [ "main", "master" ]
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
@@ -12,30 +10,27 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Apply M3 Expressive v1.15.8 patch
-        run: |
-          PATCH=$(find . -maxdepth 3 -name "*1.15.8*v75*.zip" | head -n 1)
-          echo "Applying $PATCH"
-          unzip -o "$PATCH" -d .
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
+          distribution: 'temurin'
+          cache: gradle
 
-      - name: Grant Execute Permission for Gradlew
-        run: chmod +x gradlew || true
+      - name: Apply v1.16.0 patch
+        run: unzip -o Rostomusic-1.16.0-v76-PATCH-GITHUB.zip
 
-      - name: Build Release APK with Gradle
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Build Release APK
         run: ./gradlew assembleRelease -x lintVitalAnalyzeRelease -x lintVitalRelease --stacktrace
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: rostomusic-release-1.15.8
-          path: app/build/outputs/apk/release/app-release.apk
+          name: Rostomusic-1.16.0-v76-APK
+          path: app/build/outputs/apk/release/*.apk
