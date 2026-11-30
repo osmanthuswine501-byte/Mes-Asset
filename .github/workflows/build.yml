@@ -15,13 +15,11 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Apply M3 Expressive v1.15.3 patch
+      - name: Apply M3 Expressive v1.15.4 patch
         run: |
-          PATCH=$(find . -maxdepth 3 -name "*1.15.3*v70*.zip" | head -n 1)
+          PATCH=$(find . -maxdepth 3 -name "*1.15.4*v71*.zip" | head -n 1)
           echo "Applying $PATCH"
           unzip -o "$PATCH" -d .
-          sed -i '/<string name="library_search_hint">Rechercher dans la bibliothèque<\/string>/d' app/src/main/res/values/strings.xml
-          sed -i 's/remember { MaterialShapes\.Cookie12Sided\.toShape() }/MaterialShapes.Cookie12Sided.toShape()/' app/src/main/java/com/rostomusic/app/ui/profile/ProfileScreen.kt
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -39,5 +37,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: rostomusic-release-1.15.3
+          name: rostomusic-release-1.15.4
           path: app/build/outputs/apk/release/app-release.apk
