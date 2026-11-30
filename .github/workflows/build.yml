@@ -21,6 +21,7 @@ jobs:
           echo "Applying $PATCH"
           unzip -o "$PATCH" -d .
           sed -i '/<string name="library_search_hint">Rechercher dans la bibliothèque<\/string>/d' app/src/main/res/values/strings.xml
+          sed -i 's/remember { MaterialShapes\.Cookie12Sided\.toShape() }/MaterialShapes.Cookie12Sided.toShape()/' app/src/main/java/com/rostomusic/app/ui/profile/ProfileScreen.kt
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
