@@ -19,11 +19,23 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Apply v1.23.1 (v144) full sources
+      - name: Restore debug.keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          SRC=$(find . -name "*v144*COMPLET-PC*.zip" | head -n 1)
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Secret DEBUG_KEYSTORE_BASE64 manquant."
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+
+      - name: Apply v1.23.1 (v144) source
+        run: |
+          SRC=$(find . -name "*v144-COMPLET-PC*.zip" | head -n 1)
           if [ -z "$SRC" ]; then
-            echo "ZIP v144 COMPLET-PC introuvable."
+            echo "ZIP v144-COMPLET-PC introuvable."
             exit 1
           fi
           rm -rf app/src
