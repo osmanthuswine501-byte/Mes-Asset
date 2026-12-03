@@ -19,12 +19,12 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Apply v144 base + v148 mini-patch
+      - name: Apply v144 base + v149 mini-patch
         run: |
           BASE=$(find . -name "*v144-COMPLET-PC*.zip" | head -n 1)
-          PATCH=$(find . -name "*v148-MINI-PATCH*.zip" | head -n 1)
+          PATCH=$(find . -name "*v149-MINI-PATCH*.zip" | head -n 1)
           if [ -z "$BASE" ] || [ -z "$PATCH" ]; then
-            echo "Archive v144 ou mini-patch v148 introuvable."
+            echo "Archive v144 ou mini-patch v149 introuvable."
             exit 1
           fi
           rm -rf app/src
@@ -56,5 +56,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rostomusic-1.24.0-v148-APK
+          name: Rostomusic-1.24.1-v149-APK
           path: app/build/outputs/apk/release/*.apk
