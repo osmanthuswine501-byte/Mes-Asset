@@ -19,14 +19,15 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Apply v1.17.7 patch
+      - name: Apply v1.23.1 (v144) full sources
         run: |
-          PATCH=$(find . -name "*v93-PATCH-GITHUB*.zip" | head -n 1)
-          if [ -z "$PATCH" ]; then
-            echo "ZIP v93 introuvable."
+          SRC=$(find . -name "*v144*COMPLET-PC*.zip" | head -n 1)
+          if [ -z "$SRC" ]; then
+            echo "ZIP v144 COMPLET-PC introuvable."
             exit 1
           fi
-          unzip -o "$PATCH"
+          rm -rf app/src
+          unzip -o "$SRC" -d .
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -37,5 +38,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rostomusic-1.17.7-v93-APK
+          name: Rostomusic-1.23.1-v144-APK
           path: app/build/outputs/apk/release/*.apk
