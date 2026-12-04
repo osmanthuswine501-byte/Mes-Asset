@@ -1,4 +1,4 @@
-name: Build Rostomusic v162 (1.29.0)
+name: Build Rostomusic v163 (1.29.1)
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Unpack base archive and apply v162 cumulative patch
+      - name: Unpack base archive and apply v163 cumulative patch
         run: |
           BASE_ZIP=$(find . -maxdepth 3 -iname "*v144*COMPLET*.zip" | head -n 1)
           if [ -n "$BASE_ZIP" ]; then
@@ -32,9 +32,9 @@ jobs:
             fi
             rm -rf _work
           fi
-          PATCH_ZIP=$(find . -maxdepth 3 -iname "*v162*MINI-PATCH*.zip" | head -n 1)
+          PATCH_ZIP=$(find . -maxdepth 3 -iname "*v163*MINI-PATCH*.zip" | head -n 1)
           if [ -z "$PATCH_ZIP" ]; then
-            echo "ERROR: Rostomusic-1.29.0-v162-MINI-PATCH.zip not found"
+            echo "ERROR: Rostomusic-1.29.1-v163-MINI-PATCH.zip not found"
             exit 1
           fi
           echo "Applying cumulative patch: $PATCH_ZIP"
@@ -58,5 +58,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rostomusic-1.29.0-v162-release-apk
+          name: Rostomusic-1.29.1-v163-release-apk
           path: app/build/outputs/apk/release/*.apk
