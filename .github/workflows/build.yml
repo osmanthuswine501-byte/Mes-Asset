@@ -1,4 +1,4 @@
-name: Build Rostomusic v159 (1.28.0)
+name: Build Rostomusic v160 (1.28.1)
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Unpack base archive and apply v159 cumulative patch
+      - name: Unpack base archive and apply v160 cumulative patch
         run: |
           BASE_ZIP=$(find . -maxdepth 3 -iname "*v144*COMPLET*.zip" | head -n 1)
           if [ -n "$BASE_ZIP" ]; then
@@ -32,13 +32,16 @@ jobs:
             fi
             rm -rf _work
           fi
-          PATCH_ZIP=$(find . -maxdepth 3 -iname "*v159*MINI-PATCH*.zip" | head -n 1)
+          PATCH_ZIP=$(find . -maxdepth 3 -iname "*v160*MINI-PATCH*.zip" | head -n 1)
           if [ -z "$PATCH_ZIP" ]; then
-            echo "ERROR: Rostomusic-1.28.0-v159-MINI-PATCH.zip not found"
+            echo "ERROR: Rostomusic-1.28.1-v160-MINI-PATCH.zip not found"
             exit 1
           fi
           echo "Applying cumulative patch: $PATCH_ZIP"
           unzip -q -o "$PATCH_ZIP" -d .
+          if [ -f app/src/main/java/com/rostomusic/app/core/design/SharedCover.kt ] && [ -f app/src/main/java/com/rostomusic/app/core/design/NavScope.kt ]; then
+            rm -f app/src/main/java/com/rostomusic/app/core/design/NavScope.kt
+          fi
           chmod +x gradlew
 
       - name: Decode signing keystore
@@ -55,5 +58,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rostomusic-1.28.0-v159-release-apk
+          name: Rostomusic-1.28.1-v160-release-apk
           path: app/build/outputs/apk/release/*.apk
