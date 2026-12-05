@@ -19,20 +19,15 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Apply v144 base + v189 mini-patch
+      - name: Unpack v190 complete source
         run: |
-          BASE=$(find . -name "*v144-COMPLET-PC*.zip" | head -n 1)
-          PATCH=$(find . -name "*v189-MINI-PATCH*.zip" | head -n 1)
-          if [ -z "$BASE" ] || [ -z "$PATCH" ]; then
-            echo "Archive v144 ou mini-patch v189 introuvable."
+          SRC=$(find . -name "*v190-COMPLET-PC*.zip" | head -n 1)
+          if [ -z "$SRC" ]; then
+            echo "Archive v190-COMPLET-PC introuvable."
             exit 1
           fi
           rm -rf app/src
-          unzip -o "$BASE" -d .
-          unzip -o "$PATCH" -d .
-          if [ -f app/src/main/java/com/rostomusic/app/core/design/SharedCover.kt ] && [ -f app/src/main/java/com/rostomusic/app/core/design/NavScope.kt ]; then
-            rm -f app/src/main/java/com/rostomusic/app/core/design/NavScope.kt
-          fi
+          unzip -o "$SRC" -d .
 
       - name: Restore debug.keystore
         env:
@@ -59,5 +54,5 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rostomusic-1.31.20-v189-APK
+          name: Rostomusic-1.31.21-v190-APK
           path: app/build/outputs/apk/release/*.apk
